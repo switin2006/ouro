@@ -67,7 +67,7 @@ def _hash(path: str) -> Optional[str]:
         return None
 
 
-def _reason(output: str) -> str:
+def reason(output: str) -> str:
     """The line that says best why a test failed."""
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     for pattern in (r"^E\s+\S", r"^\w*(Error|Exception)\b", r"\bassert|\bexpected\b|\bFAIL"):
@@ -75,6 +75,32 @@ def _reason(output: str) -> str:
         if found:
             return re.sub(r"^E\s+", "", found)
     return lines[-1] if lines else "failed without output"
+
+
+def check_failure(command: str, code: int, output: str) -> None:
+    """Raise ProofError unless this run shows the bug: the test ran, and failed."""
+    if code == 0:
+        raise ProofError(
+            "The test passes, so it doesn't show the bug. Change the test so that it fails because of the bug, "
+            "then call prove_fix with stage='before' again. "
+            "If you already changed the code, put the original back first.\n" + output)
+    if NOT_RUN.search(output) or code in (126, 127, 9009) or ("pytest" in command and code != 1):
+        raise ProofError(
+            "The test didn't get to run, so this failure doesn't show the bug. Fix the command or the test. "
+            "If the test file can't be loaded because of the bug, do the import inside the test.\n" + output)
+
+
+def check_pass(code: int, output: str) -> None:
+    """Raise ProofError unless the test ran and passed."""
+    if code != 0:
+        raise ProofError("The test still fails, so the bug isn't fixed yet.\n" + output)
+    if NOT_RUN.search(output):
+        raise ProofError("The command ran no tests, so this proves nothing.\n" + output)
+
+
+def last_line(output: str) -> str:
+    lines = [line.strip(" =") for line in output.splitlines() if line.strip(" =")]
+    return lines[-1] if lines else "passed"
 
 
 class Proof:
@@ -131,16 +157,9 @@ class Proof:
             raise ProofError(f"Test file not found in the project: {', '.join(missing)}")
 
         code, output = self._run(command)
-        if code == 0:
-            raise ProofError(
-                "The test passes, so it doesn't show the bug. Change the test so that it fails because of the bug. "
-                "If you already changed the code, put the original back first.\n" + output)
-        if NOT_RUN.search(output) or code in (126, 127, 9009) or ("pytest" in command and code != 1):
-            raise ProofError(
-                "The test didn't get to run, so this failure doesn't show the bug. Fix the command or the test. "
-                "If the test file can't be loaded because of the bug, do the import inside the test.\n" + output)
+        check_failure(command, code, output)
         self.reset()
-        self.command, self.tests, self.before = command, tests, _reason(output)
+        self.command, self.tests, self.before = command, tests, reason(output)
         return output
 
     def show_pass(self) -> str:
@@ -153,12 +172,8 @@ class Proof:
                 f"The test changed since it failed: {', '.join(altered)}. The same test has to fail before the fix "
                 "and pass after it. Put the test back, or put the original code back and start again.")
         code, output = self._run(self.command)
-        if code != 0:
-            raise ProofError("The test still fails, so the bug isn't fixed yet.\n" + output)
-        if NOT_RUN.search(output):
-            raise ProofError("The command ran no tests, so this proves nothing.\n" + output)
-        lines = [line.strip(" =") for line in output.splitlines() if line.strip(" =")]
-        self.after = lines[-1] if lines else "passed"
+        check_pass(code, output)
+        self.after = last_line(output)
         return output
 
 
