@@ -6,7 +6,7 @@
 
 **A terminal coding agent that fixes real bugs, and proves it on public benchmarks.**
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/CodeCopilot/tests.yml?branch=main&style=flat-square&label=tests&color=E8891C)](https://github.com/switin2006/CodeCopilot/actions/workflows/tests.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/ouro/tests.yml?branch=main&style=flat-square&label=tests&color=E8891C)](https://github.com/switin2006/ouro/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-E8891C?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/runs_on-Windows_%7C_Linux-E8891C?style=flat-square)](.github/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-MIT-E8891C?style=flat-square)](LICENSE)
@@ -34,7 +34,7 @@ Tell Ouro what's wrong, in plain words. It reads your code, runs your tests, fix
 **1. Install** (Python 3.10 or newer)
 
 ```bash
-pip install git+https://github.com/switin2006/CodeCopilot.git
+pip install git+https://github.com/switin2006/ouro.git
 ```
 
 **2. Add an API key.** Get a free one from [NVIDIA](https://build.nvidia.com) and put it in a file named `.env` in the `.ouro` folder of your home directory:
@@ -142,7 +142,7 @@ These are small sets, the Django bugs were run once, and in Polyglot a failed fi
 ## Development
 
 ```bash
-git clone https://github.com/switin2006/CodeCopilot.git ouro
+git clone https://github.com/switin2006/ouro.git
 cd ouro
 python -m venv .venv
 .venv\Scripts\activate          # Windows; on macOS / Linux: source .venv/bin/activate

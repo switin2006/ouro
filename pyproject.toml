@@ -19,7 +19,7 @@ ouro = "ouro.cli:main_sync"
 ouro-logs = "ouro.viewlog:main"
 
 [project.urls]
-Repository = "https://github.com/switin2006/CodeCopilot"
+Repository = "https://github.com/switin2006/ouro"
 
 [tool.setuptools.dynamic]
 version = { attr = "ouro.__version__" }
