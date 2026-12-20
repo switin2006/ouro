@@ -76,9 +76,10 @@ def test_a_forged_proof_is_caught(tmp_path):
     """The container is the model's: it can write any result. The fresh container doesn't believe it."""
     forged = {"status": "finished", "answer": "Trust me.", "proof": {"command": "true", "tests": ["test_shop.py"]}}
     forge = (f"echo '{json.dumps(forged)}' > /forged; echo '# x' >> shop.py; "
-             "(while true; do cp /forged /ouro-result.json; done) >/dev/null 2>&1 & sleep 0.1")
+             "(while true; do cp /forged /new; mv /new /ouro-result.json; done) >/dev/null 2>&1 & sleep 0.1")
     report, _, _ = solve(tmp_path, bash(forge), say("done"))
-    assert report["outcome"] == "fixed" and report["proof"]["proven"] is False
+    assert report["outcome"] == "fixed", report
+    assert report["proof"]["proven"] is False
 
 
 def test_the_container_is_sealed(tmp_path):

@@ -39,6 +39,6 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest -q tests/test_helper_docker.py
+      - run: python -m pytest -q -o faulthandler_timeout=180 tests/test_helper_docker.py
         env:
           OURO_DOCKER_TESTS: "1"
