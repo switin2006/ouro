@@ -195,11 +195,14 @@ With `nemotron-3.5-super-vl-120b`, a free model on NVIDIA:
 
 | Test | Solved |
 |---|---|
-| **SWE-bench Verified Mini**, 8 real Django bugs, one try each | **6 of 8** |
+| **SWE-bench Verified Mini**, 8 real Django bugs | **6 of 8** |
+| **Aider Polyglot**, 14 hard Python exercises | **11 of 14** |
 
-The Django fixes were checked with the official SWE-bench grader, and took 19 model calls and about 90 seconds each on average. Fixed: `9296`, `11951`, `12143`, `12155`, `12276`, `12713`. Not fixed: `11848`, `12325`.
+**Django:** the fixes were checked with the official SWE-bench grader, and took 19 model calls and about 90 seconds each on average, with one try per bug. Fixed: `9296`, `11951`, `12143`, `12155`, `12276`, `12713`. Not fixed: `11848`, `12325`.
 
-**How to read this:** this is a small sample with one attempt per bug, so another run could differ by one or two. SWE-bench is public, so a model may have seen some of the fixes during its training.
+**Polyglot:** each exercise was run three times, and the same 11 were solved every time, with 13 model calls on average. As in Aider's own benchmark, Ouro sees which tests failed and gets a second try; without that it solved 2 to 3 of 14. Not solved: `dot-dsl`, `go-counting`, `wordy`.
+
+**How to read this:** these are small sets, and the Django bugs were run only once, so another run could differ by one or two. Both benchmarks are public, so a model may have seen some of the solutions during its training. The 20 held-out Polyglot exercises have not been run yet.
 
 ### Idea for later: self-improvement
 

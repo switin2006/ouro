@@ -182,7 +182,7 @@ Ouro/
 **Baseline**
 
 - [x] Check the pipeline with a fake model: the reference solutions of all 34 Polyglot and 8 SWE-bench tasks are graded as solved, and an agent that does nothing scores zero.
-- [ ] Run the baseline on the **14 Polyglot development tasks, 3 times each**. This gives the run-to-run spread, which sets the acceptance margin in Phase 4, and the real cost per task, which sets the budget.
+- [x] Run the baseline on the **14 Polyglot development tasks, 3 times each**: 11 of 14 solved in every round. This gives the run-to-run spread, which sets the acceptance margin in Phase 4, and the real cost per task, which sets the budget.
 
 **Done when:** one command gives a baseline resolve rate with an error range, plus cost, tokens, turns and time per task.
 
