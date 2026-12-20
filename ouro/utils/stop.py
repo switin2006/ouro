@@ -90,13 +90,18 @@ def run(command, timeout: float, **options) -> subprocess.CompletedProcess:
             start_new_session=os.name != "nt", **options,
         )
         _running.add(process)
+    # Another thread collects the output. Waiting for it here with
+    # communicate(timeout=...) can hang: on Windows, Python 3.10 may wait for
+    # the whole command when Ctrl+C arrives just as the timeout runs out.
+    output: queue.Queue = queue.Queue()
+    threading.Thread(target=lambda: output.put(process.communicate()), daemon=True).start()
     deadline = time.monotonic() + timeout
     try:
         while True:
             try:
-                out, err = process.communicate(timeout=POLL)
+                out, err = output.get(timeout=POLL)
                 break
-            except subprocess.TimeoutExpired:
+            except queue.Empty:
                 if _stops != started_at:
                     raise Stopped("Stopped by the user.") from None
                 if time.monotonic() > deadline:
