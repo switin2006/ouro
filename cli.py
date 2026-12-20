@@ -107,6 +107,7 @@ from rich.markup import escape
 
 from main import Agent, AgentEvent, Config
 from agents.router import route_persona
+from session import UndoHistory
 from tool_registry import get_all_tool_schemas, set_approver, set_question_handler
 
 # ─────────────────────────────────────────────
@@ -232,6 +233,7 @@ def print_help():
     table.add_column("Description")
     table.add_row("/help",              "Show this help message")
     table.add_row("/tools",             "List all loaded tools with descriptions")
+    table.add_row("/undo",              "Take back the file changes of the last request")
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/persona <name>",    "Switch persona: coder | debugger | default")
     table.add_row("/cwd",               "Show current working directory")
@@ -273,6 +275,9 @@ def _printable(value) -> str:
     )
 
 
+undo_history = UndoHistory()
+
+
 def approve_tool_call(tool_name: str, args: dict) -> bool:
     """Show the full call and ask. Anything but y/yes is a rejection."""
     console.print(Rule(f"[bold yellow]⚠ Approve {tool_name}?[/bold yellow]", style="yellow"))
@@ -286,6 +291,20 @@ def approve_tool_call(tool_name: str, args: dict) -> bool:
     if not approved:
         console.print("  [red]✗ Action rejected.[/red]")
     return approved
+
+
+def print_undo():
+    """Take back Ouro's last file changes and say what happened."""
+    result = undo_history.undo()
+    if result is None:
+        console.print("[dim]Nothing to undo.[/dim]")
+        return
+    for name in result["restored"]:
+        console.print(f"[green]✓ Restored {escape(name)}[/green]")
+    for name in result["deleted"]:
+        console.print(f"[green]✓ Removed {escape(name)}, which Ouro had created[/green]")
+    for name in result["kept"]:
+        console.print(f"[yellow]Left {escape(name)} alone: it was changed again since[/yellow]")
 
 
 # ─────────────────────────────────────────────
@@ -381,6 +400,10 @@ async def main_loop(persona: str = "auto"):
                 print_tools_table(agent.tools if agent else all_schemas)
                 continue
 
+            if user_input.lower() == "/undo":
+                print_undo()
+                continue
+
             if user_input.lower() == "/clear":
                 if agent:
                     agent.clear_memory()
@@ -453,9 +476,12 @@ async def main_loop(persona: str = "auto"):
                 def approve(tool_name, args):
                     live.stop()     # the spinner would overwrite the prompt
                     try:
-                        return approve_tool_call(tool_name, args)
+                        approved = approve_tool_call(tool_name, args)
                     finally:
                         live.start()
+                    if approved:
+                        undo_history.before_change(tool_name, args)
+                    return approved
 
                 def ask(questions):
                     live.stop()
@@ -467,83 +493,86 @@ async def main_loop(persona: str = "auto"):
                 set_approver(approve)
                 set_question_handler(ask)
 
-                for event in agent.chat(user_input):
+                try:
+                    for event in agent.chat(user_input):
 
-                    if event.type == "tool_call":
-                        live.stop()
-                        print_tool_call(event.tool_name, event.tool_args or {})
+                        if event.type == "tool_call":
+                            live.stop()
+                            print_tool_call(event.tool_name, event.tool_args or {})
 
-                        live.start()
-                        live.update(
-                            Spinner("dots2", text=f" [{color}]{TOOL_ICONS.get(event.tool_name,'🔩')} {event.tool_name}...[/{color}]")
-                        )
+                            live.start()
+                            live.update(
+                                Spinner("dots2", text=f" [{color}]{TOOL_ICONS.get(event.tool_name,'🔩')} {event.tool_name}...[/{color}]")
+                            )
 
-                    elif event.type == "tool_result":
-                        live.stop()
+                        elif event.type == "tool_result":
+                            live.stop()
 
-                        if event.tool_name == "edit_file":
-                            try:
-                                res_dict = json.loads(event.content)
-                                if res_dict.get("diff") and res_dict["diff"] != "No changes made.":
-                                    console.print(f"    [bold blue]↳ {res_dict.get('path', '')}[/bold blue]")
-                                    console.print(format_diff(res_dict["diff"]))
-                            except Exception:
-                                pass
+                            if event.tool_name == "edit_file":
+                                try:
+                                    res_dict = json.loads(event.content)
+                                    if res_dict.get("diff") and res_dict["diff"] != "No changes made.":
+                                        console.print(f"    [bold blue]↳ {res_dict.get('path', '')}[/bold blue]")
+                                        console.print(format_diff(res_dict["diff"]))
+                                except Exception:
+                                    pass
 
-                        if event.tool_name == "spawn_agent":
-                            try:
-                                res_dict = json.loads(event.content)
-                                if res_dict.get("status") == "success":
-                                    worker_persona = res_dict.get("worker_persona", "?")
-                                    tc_count = res_dict.get("tool_calls_made", 0)
-                                    w_color = _persona_color(worker_persona)
-                                    console.print(
-                                        Panel(
-                                            res_dict.get("answer", "")[:400] + "..."
-                                            if len(res_dict.get("answer", "")) > 400
-                                            else res_dict.get("answer", ""),
-                                            title=f"[bold {w_color}]🤖 Worker [{worker_persona.upper()}]  {tc_count} tool calls[/bold {w_color}]",
-                                            border_style=w_color,
-                                            padding=(0, 1),
+                            if event.tool_name == "spawn_agent":
+                                try:
+                                    res_dict = json.loads(event.content)
+                                    if res_dict.get("status") == "success":
+                                        worker_persona = res_dict.get("worker_persona", "?")
+                                        tc_count = res_dict.get("tool_calls_made", 0)
+                                        w_color = _persona_color(worker_persona)
+                                        console.print(
+                                            Panel(
+                                                res_dict.get("answer", "")[:400] + "..."
+                                                if len(res_dict.get("answer", "")) > 400
+                                                else res_dict.get("answer", ""),
+                                                title=f"[bold {w_color}]🤖 Worker [{worker_persona.upper()}]  {tc_count} tool calls[/bold {w_color}]",
+                                                border_style=w_color,
+                                                padding=(0, 1),
+                                            )
                                         )
-                                    )
-                            except Exception:
-                                pass
+                                except Exception:
+                                    pass
 
-                        print_tool_result_summary(event.tool_name, event.content)
-                        live.start()
-                        live.update(Spinner("dots2", text=f" [{color}]Thinking...[/{color}]"))
+                            print_tool_result_summary(event.tool_name, event.content)
+                            live.start()
+                            live.update(Spinner("dots2", text=f" [{color}]Thinking...[/{color}]"))
 
-                    elif event.type == "info":
-                        live.stop()
-                        console.print(f"[dim yellow]ℹ {escape(str(event.content))}[/dim yellow]")
-                        live.start()
+                        elif event.type == "info":
+                            live.stop()
+                            console.print(f"[dim yellow]ℹ {escape(str(event.content))}[/dim yellow]")
+                            live.start()
 
-                    elif event.type == "stats":
-                        live.stop()
-                        console.print(f"[dim]{format_stats(event.content or {})}[/dim]")
+                        elif event.type == "stats":
+                            live.stop()
+                            console.print(f"[dim]{format_stats(event.content or {})}[/dim]")
 
-                    elif event.type == "answer":
-                        live.stop()
-                        console.print(
-                            Panel(
-                                Markdown(event.content),
-                                title=f"[bold {color}]✦ Ouro[/bold {color}]",
-                                border_style=color,
-                                padding=(1, 2),
+                        elif event.type == "answer":
+                            live.stop()
+                            console.print(
+                                Panel(
+                                    Markdown(event.content),
+                                    title=f"[bold {color}]✦ Ouro[/bold {color}]",
+                                    border_style=color,
+                                    padding=(1, 2),
+                                )
                             )
-                        )
 
-                    elif event.type == "error":
-                        live.stop()
-                        console.print(
-                            Panel(
-                                f"[bold red]{event.content}[/bold red]",
-                                title="[bold red]⚠ Error[/bold red]",
-                                border_style="red",
+                        elif event.type == "error":
+                            live.stop()
+                            console.print(
+                                Panel(
+                                    f"[bold red]{event.content}[/bold red]",
+                                    title="[bold red]⚠ Error[/bold red]",
+                                    border_style="red",
+                                )
                             )
-                        )
-                        break
+                            break
+                finally:
+                    undo_history.end_request()
 
         except KeyboardInterrupt:
             console.print("\n[dim](Use 'exit' to quit)[/dim]")
