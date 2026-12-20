@@ -1,5 +1,6 @@
 """
-What the terminal remembers during a session: file changes that /undo can take back.
+What the terminal remembers during a session: file changes that /undo can take
+back, and approvals the user gave with "always".
 """
 import os
 from typing import Dict, List, Optional
@@ -81,3 +82,46 @@ class UndoHistory:
             except OSError:
                 result["kept"].append(entry["name"])
         return result
+
+
+class Approvals:
+    """
+    "Always" answers, kept until Ouro is closed.
+
+    For file changes, "always" covers every file change in the project. For
+    shell commands it covers only that exact command, so approving a test run
+    never approves anything else. Python snippets are always asked about.
+    """
+
+    def __init__(self):
+        self.files = False
+        self.commands = set()
+
+    @staticmethod
+    def _command(args: dict) -> tuple:
+        return str(args.get("command", "")).strip(), str(args.get("workdir") or ".")
+
+    def allows(self, tool_name: str, args: dict) -> bool:
+        if tool_name in FILE_TOOLS:
+            return self.files
+        return tool_name == "bash_tool" and self._command(args) in self.commands
+
+    def always_means(self, tool_name: str) -> Optional[str]:
+        """What "always" would cover for this tool, or None if it isn't offered."""
+        if tool_name in FILE_TOOLS:
+            return "all file changes"
+        return "this exact command" if tool_name == "bash_tool" else None
+
+    def remember(self, tool_name: str, args: dict) -> None:
+        if tool_name in FILE_TOOLS:
+            self.files = True
+        elif tool_name == "bash_tool":
+            self.commands.add(self._command(args))
+
+    def describe(self) -> List[str]:
+        found = ["all file changes"] if self.files else []
+        return found + [c if w == "." else f"{c}  (in {w})" for c, w in sorted(self.commands)]
+
+    def clear(self) -> None:
+        self.files = False
+        self.commands.clear()

@@ -107,7 +107,7 @@ from rich.markup import escape
 
 from main import Agent, AgentEvent, Config
 from agents.router import route_persona
-from session import UndoHistory
+from session import Approvals, UndoHistory
 from tool_registry import get_all_tool_schemas, set_approver, set_question_handler
 
 # ─────────────────────────────────────────────
@@ -234,6 +234,7 @@ def print_help():
     table.add_row("/help",              "Show this help message")
     table.add_row("/tools",             "List all loaded tools with descriptions")
     table.add_row("/undo",              "Take back the file changes of the last request")
+    table.add_row("/approvals",         "Show what you always allow; '/approvals clear' resets it")
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/persona <name>",    "Switch persona: coder | debugger | default")
     table.add_row("/cwd",               "Show current working directory")
@@ -275,22 +276,29 @@ def _printable(value) -> str:
     )
 
 
+approvals = Approvals()
 undo_history = UndoHistory()
 
 
 def approve_tool_call(tool_name: str, args: dict) -> bool:
-    """Show the full call and ask. Anything but y/yes is a rejection."""
+    """Show the full call and ask. Anything but y/yes or a/always is a rejection."""
     console.print(Rule(f"[bold yellow]⚠ Approve {tool_name}?[/bold yellow]", style="yellow"))
     for key, value in args.items():
         console.print(f"{key}: {_printable(value)}", markup=False, highlight=False, emoji=False)
     try:
-        ans = console.input("  [bold yellow]Allow? (y/N) ❯ [/bold yellow]")
+        covers = approvals.always_means(tool_name)
+        choices = f"y/N, a = always allow {covers}" if covers else "y/N"
+        ans = console.input(f"  [bold yellow]Allow? ({choices}) ❯ [/bold yellow]")
     except (EOFError, KeyboardInterrupt):
         ans = ""
-    approved = ans.strip().lower() in ("y", "yes")
+    ans = ans.strip().lower()
+    always = covers and ans in ("a", "always")
+    if always:
+        approvals.remember(tool_name, args)
+    approved = always or ans in ("y", "yes")
     if not approved:
         console.print("  [red]✗ Action rejected.[/red]")
-    return approved
+    return bool(approved)
 
 
 def print_undo():
@@ -305,6 +313,17 @@ def print_undo():
         console.print(f"[green]✓ Removed {escape(name)}, which Ouro had created[/green]")
     for name in result["kept"]:
         console.print(f"[yellow]Left {escape(name)} alone: it was changed again since[/yellow]")
+
+
+def print_approvals():
+    allowed = approvals.describe()
+    if not allowed:
+        console.print("[dim]Nothing is always allowed. Answer 'a' when Ouro asks to allow something for this session.[/dim]")
+        return
+    console.print("[bold]Always allowed until you close Ouro:[/bold]")
+    for item in allowed:
+        console.print(f"  • {escape(_printable(item))}", highlight=False)
+    console.print("[dim]/approvals clear asks about everything again.[/dim]")
 
 
 # ─────────────────────────────────────────────
@@ -404,6 +423,14 @@ async def main_loop(persona: str = "auto"):
                 print_undo()
                 continue
 
+            if user_input.lower().split()[0] == "/approvals":
+                if user_input.lower().split()[1:] == ["clear"]:
+                    approvals.clear()
+                    console.print("[dim]✓ Ouro will ask about everything again.[/dim]")
+                else:
+                    print_approvals()
+                continue
+
             if user_input.lower() == "/clear":
                 if agent:
                     agent.clear_memory()
@@ -474,11 +501,13 @@ async def main_loop(persona: str = "auto"):
             with Live(spinner, refresh_per_second=15, transient=True) as live:
 
                 def approve(tool_name, args):
-                    live.stop()     # the spinner would overwrite the prompt
-                    try:
-                        approved = approve_tool_call(tool_name, args)
-                    finally:
-                        live.start()
+                    approved = approvals.allows(tool_name, args)
+                    if not approved:
+                        live.stop()     # the spinner would overwrite the prompt
+                        try:
+                            approved = approve_tool_call(tool_name, args)
+                        finally:
+                            live.start()
                     if approved:
                         undo_history.before_change(tool_name, args)
                     return approved

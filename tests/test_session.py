@@ -1,7 +1,10 @@
-"""Tests for /undo."""
+"""Tests for /undo and "always allow"."""
 import json
 
-from session import UndoHistory
+import pytest
+
+import cli
+from session import Approvals, UndoHistory
 from tools.edit import edit_file
 from tools.write import write_file
 
@@ -58,3 +61,36 @@ def test_requests_without_changes_are_skipped(sandbox):
     h.before_change("bash_tool", {"command": "ls"})
     h.end_request()
     assert h.undo()["deleted"] == ["f.txt"]
+
+
+# ── Always allow ───────────────────────────────────────────────────
+
+def test_always_for_a_command_covers_only_that_command():
+    a = Approvals()
+    a.remember("bash_tool", {"command": "pytest -q"})
+    assert a.allows("bash_tool", {"command": " pytest -q "})
+    assert not a.allows("bash_tool", {"command": "pytest -q; rm -rf ."})
+    assert not a.allows("bash_tool", {"command": "pytest -q", "workdir": "other"})
+    assert not a.allows("write_file", {"file_path": "a.py"})
+
+
+def test_always_for_files_does_not_cover_commands():
+    a = Approvals()
+    a.remember("edit_file", {"file_path": "a.py"})
+    assert a.allows("write_file", {"file_path": "b.py"})
+    assert not a.allows("bash_tool", {"command": "ls"})
+    a.clear()
+    assert not a.allows("write_file", {"file_path": "b.py"})
+
+
+@pytest.mark.parametrize("tool, answer, approved, remembered", [
+    ("bash_tool", "y", True, False), ("bash_tool", "", False, False), ("bash_tool", "n", False, False),
+    ("bash_tool", "a", True, True), ("edit_file", "always", True, True),
+    ("code_exec", "a", False, False), ("code_exec", "yes", True, False),
+])
+def test_answers(monkeypatch, tool, answer, approved, remembered):
+    monkeypatch.setattr(cli, "approvals", Approvals())
+    monkeypatch.setattr(cli.console, "input", lambda prompt: answer)
+    args = {"command": "ls", "file_path": "a.py"}
+    assert cli.approve_tool_call(tool, args) is approved
+    assert cli.approvals.allows(tool, args) is remembered
