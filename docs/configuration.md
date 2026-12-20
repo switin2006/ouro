@@ -1,0 +1,58 @@
+# Configuration
+
+Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NVIDIA_API_KEY` | — | API key for NVIDIA's free API; used whenever it is set |
+| `NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Model on NVIDIA |
+| `OPENROUTER_API_KEY` | — | API key for OpenRouter; used when no NVIDIA key is set |
+| `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash` | Model on OpenRouter; ids contain a `/` |
+| `OURO_PROVIDER_ORDER` | — | OpenRouter hosts to use, in order, with no fallback, e.g. `deepinfra,together` |
+| `OPENAI_BASE_URL` / `OPENAI_API_KEY` | — | A custom OpenAI-compatible endpoint, used only when no NVIDIA or OpenRouter key is set |
+| `MODEL_ID` | — | Model for the custom endpoint |
+| `ROUTER_MODEL` | same as the main model | Persona classifier model |
+| `OURO_CONTEXT_LIMIT` | `64000` | The model's context window, in tokens |
+| `OURO_MAX_OUTPUT_TOKENS` | `8192` | Longest reply per model call |
+| `OURO_TEMPERATURE` | `0.1` | Sampling temperature |
+| `OURO_MAX_TURNS` | `60` | Model calls per request (main agent) |
+| `OURO_WORKER_MAX_TURNS` | `30` | Model calls per task (workers) |
+| `OURO_MAX_TOOL_OUTPUT` | `12000` | Longest tool output the model sees, in characters |
+| `OURO_BASH_TIMEOUT_MS` | `120000` | Default timeout for shell commands |
+| `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
+| `OURO_VARIANT` | `v000` | Prompt version to use, a folder in `ouro/variants/` |
+| `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
+
+Parallel tool calls (4) are set in code.
+
+## Starting Ouro
+
+| Command | What it does |
+|---|---|
+| `ouro` | Work on the current folder |
+| `ouro --workdir path/to/project` | Work on another folder |
+| `ouro --persona coder` | Always use one persona instead of choosing one per message |
+| `ouro-logs` | List recent sessions; `ouro-logs latest --follow` watches the current one |
+
+## Commands
+
+| Command | Action |
+|---|---|
+| `/help` | Show all commands |
+| `/tools` | List loaded tools |
+| `/undo` | Take back the file changes of the last request |
+| `/approvals` | Show what you always allow; `/approvals clear` resets it |
+| `/clear` | Clear the conversation |
+| `/persona <name>` | Switch to `coder`, `debugger` or `default` |
+| `/cwd` | Show the working folder |
+| `exit` / `quit` | Quit |
+
+## Troubleshooting
+
+**`401 Unauthorized`:** check that the right key for your backend is in `.env` and that no old `OPENAI_API_KEY` system variable is overriding it. Restart after editing `.env`.
+
+**`Model ... is not available`:** the key can't use that `MODEL_ID`. Ask the provider which models your key can use and set one in `.env`.
+
+**`needs payment or credit`:** the provider wants credit on the account before it answers (HTTP 402).
+
+**`429 queue_exceeded`:** the provider's free tier is busy. Wait 30 seconds and retry, or set a smaller `MODEL_ID`.

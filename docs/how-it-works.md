@@ -1,0 +1,89 @@
+# How Ouro works
+
+## The agent loop
+
+```mermaid
+flowchart TD
+    A[User prompt] --> B[Add to memory]
+    B --> C[Call the model with all tools]
+    C --> D{Tool calls?}
+    D -->|yes| E[Ask approval if needed, then run tools in parallel]
+    E --> G[Plain-text results, long output shortened]
+    G --> B
+    D -->|no| F[Final answer + usage line]
+```
+
+- The loop ends when the model replies without tool calls.
+- **Step limit:** the main agent gets 60 model calls per request and workers 30 (both configurable). At the limit, Ouro asks the model for a summary of what it did and what is left, instead of stopping silently.
+- **Readable tool output:** tools return JSON for the terminal display, but the model gets plain text. Output longer than 12,000 characters keeps its start and end, with a note on what was cut.
+- **Memory:** your latest request is always kept, and a tool call is never separated from its result. When the window fills up, older steps are shortened first (their output becomes a one-line note), and only then dropped.
+- **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
+- **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
+
+## Workers
+
+```mermaid
+flowchart LR
+    O[Main agent] -->|task + context| S[spawn_agent]
+    S --> W1[Worker: coder]
+    S --> W2[Worker: debugger]
+    S --> W3[Worker: default]
+    W1 -->|result| O
+    W2 -->|result| O
+    W3 -->|result| O
+```
+
+- Workers run the **same loop** as the main agent, with fresh memory and only the `context` the main agent passes them.
+- Workers have every tool except `spawn_agent`, so they **can't spawn more workers**.
+- Up to 4 tool calls, including workers, run **in parallel**.
+- A worker's tool calls go through the **same approval check** as the main agent's.
+
+## Personas
+
+| Persona | Best for | Focus |
+|---|---|---|
+| **coder** | Building features and refactoring | Matches project conventions, updates and runs tests |
+| **debugger** | Fixing bugs and tracing failures | Evidence first: reproduce, fix the root cause, verify |
+| **default** | Questions and research | Reads the code or looks things up, then summarizes |
+
+All personas share one working method: explore before changing anything, reproduce bugs, make the smallest change, verify with tests, and finish with a short summary. Each persona adds a short focus section on top.
+
+By default every message is routed to a persona by a small classifier call, with a keyword fallback if that fails. Switching persona keeps the conversation. Use `--persona` to choose one yourself.
+
+## Tools
+
+| | Tool | What it does | Asks first |
+|---|---|---|:---:|
+| 📂 | `list_files` | List a folder | |
+| 🔍 | `glob_tool` | Find files by pattern, such as `**/*.py` | |
+| 🔎 | `grep_tool` | Regex search across files | |
+| 📖 | `read_file` | Read a file with line numbers, in chunks | |
+| ✍️ | `write_file` | Create or overwrite a file | ✅ |
+| 🔧 | `edit_file` | Replace an exact piece of text and show the diff | ✅ |
+| ⚡ | `bash_tool` | Run a shell command | ✅ |
+| 🐍 | `code_exec` | Run a Python snippet | ✅ |
+| 🌐 | `web_search` | Instant answers from DuckDuckGo (limited coverage) | |
+| 🌍 | `fetch_url` | Fetch a page and extract its text | |
+| 🗺️ | `plan` | Create and track a step-by-step plan | |
+| ❓ | `question_tool` | Ask you a clarifying question | |
+| 🤖 | `spawn_agent` | Hand a sub-task to an isolated worker agent | |
+
+Tools are loaded automatically: drop a function decorated with `@tool` into `ouro/tools/` and it appears on the next start.
+
+## Project structure
+
+```
+ouro/                   The agent, installable with pip
+├── cli.py              Terminal UI, commands and approval prompt
+├── session.py          /undo and "always allow"
+├── main.py             The main agent
+├── agents/             The agent loop (core.py), workers and persona router
+├── tool_registry.py    Loads tools, checks approval, turns results into plain text
+├── tools/              The 13 tools, one file each
+├── utils/              Settings, memory, prompts, run logs, path sandbox
+├── variants/           Prompt versions as JSON; v000 is the original
+└── viewlog.py          ouro-logs: shows run logs
+eval/                   Benchmark: tasks, isolated runner and grading
+tests/                  Test suite, run on GitHub for Windows and Linux
+docs/                   These pages and the raw benchmark results
+```
