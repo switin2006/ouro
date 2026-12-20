@@ -1,4 +1,4 @@
-# Publishes a GitHub release to PyPI as "ouro-code".
+# Publishes a GitHub release to PyPI as "ouro-cli".
 # There is no token: PyPI trusts this workflow in this repository ("trusted publishing").
 name: publish
 

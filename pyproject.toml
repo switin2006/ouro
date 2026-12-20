@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ouro-code"             # "ouro" and "ouro-agent" on PyPI are other projects
+name = "ouro-cli"              # "ouro", "ouro-agent" and "ourocode" on PyPI are other projects
 description = "A coding agent for your terminal that proves its bug fixes"
 readme = "docs/pypi.md"         # PyPI can't show the README's diagrams and relative links
 requires-python = ">=3.10"

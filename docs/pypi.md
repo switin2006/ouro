@@ -11,10 +11,10 @@ AI tools often say "fixed" when nothing is fixed. Ouro shows you: a test that fa
 **1. Install it** (Python 3.10 or newer). [pipx](https://pipx.pypa.io) keeps it apart from your projects:
 
 ```bash
-pipx install ouro-code
+pipx install ouro-cli
 ```
 
-`pip install ouro-code` works too. The package is called `ouro-code`, the command is `ouro`. The packages `ouro` and `ouro-agent` are other projects; don't install them in the same environment.
+`pip install ouro-cli` works too. The package is called `ouro-cli`, the command is `ouro`. The packages `ouro`, `ouro-agent` and `ourocode` are other projects; don't install them in the same environment.
 
 **2. Save your key.** [NVIDIA](https://build.nvidia.com) has free ones; [OpenRouter](https://openrouter.ai/keys) works too.
 
