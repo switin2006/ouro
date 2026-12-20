@@ -1,0 +1,19 @@
+# Uses the GitHub helper on Ouro's own issues.
+name: ouro
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  ouro:
+    uses: ./.github/workflows/fix-issue.yml
+    with:
+      setup: pip install -q -e ".[dev]"
+    secrets:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
