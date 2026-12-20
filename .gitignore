@@ -15,13 +15,13 @@ venv/
 !.env.example
 
 # What Ouro writes when run from this folder
-runs/
-plans/
+/runs/
+/plans/
 
 # Benchmark: downloaded tasks, grader files and raw results
 eval/polyglot/tasks/
 eval/swebench/.grader/
-results/
+/results/
 
 # Editors
 .vscode/

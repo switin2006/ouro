@@ -1,0 +1,9 @@
+task,attempt,outcome,solved,solved_first,model_calls,tool_calls,prompt_tokens,completion_tokens,seconds,patch_lines
+django__django-11848,1,tests_failed,False,False,15,15,104089,9651,119.9,8
+django__django-11951,1,solved,True,True,21,20,190159,3896,87.1,4
+django__django-12143,1,solved,True,True,17,18,102343,1616,47.4,2
+django__django-12155,1,solved,True,True,17,17,148602,2757,61.9,5
+django__django-12276,1,solved,True,True,22,26,141378,2718,65.0,6
+django__django-12325,1,tests_failed,False,False,30,29,379894,15061,254.8,4
+django__django-12713,1,solved,True,True,15,14,97632,2129,54.0,19
+django__django-9296,1,solved,True,True,15,15,114160,1394,44.2,4
