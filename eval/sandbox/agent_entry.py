@@ -17,8 +17,8 @@ import traceback
 if os.environ.get("OURO_SANDBOX") != "1" or not os.path.exists("/.dockerenv"):
     sys.exit("agent_entry.py only runs inside an Ouro task container")
 
-from main import Agent  # noqa: E402
-from tool_registry import set_approver  # noqa: E402
+from ouro.main import Agent  # noqa: E402
+from ouro.tool_registry import set_approver  # noqa: E402
 
 set_approver(lambda name, args: True)
 

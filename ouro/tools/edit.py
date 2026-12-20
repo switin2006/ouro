@@ -2,8 +2,8 @@ import difflib
 import json
 import os
 
-from utils.schema_helper import tool
-from utils.secure_fs import resolve_path, SecurityError
+from ouro.utils.schema_helper import tool
+from ouro.utils.secure_fs import resolve_path, SecurityError
 
 _MAX_DIFF_CHARS = 6_000
 

@@ -6,11 +6,12 @@ from typing import Any, Dict, Optional
 
 from openai import OpenAI
 
-from utils.config import Config
+from ouro.utils.config import Config
+from ouro.utils.paths import ENV_FILE
 
 NO_KEY_MESSAGE = (
-    "No API key found. Set NVIDIA_API_KEY (free) or OPENROUTER_API_KEY in the .env file "
-    "in Ouro's install folder."
+    "No API key found. Get a free one at https://build.nvidia.com and put this line in "
+    f"{ENV_FILE}:  NVIDIA_API_KEY=nvapi-...  (or use OPENROUTER_API_KEY)"
 )
 
 

@@ -2,7 +2,7 @@ import json
 import os
 import time
 from typing import Optional, Literal, List
-from utils.schema_helper import tool
+from ouro.utils.schema_helper import tool
 
 # ------------------------------------------------------------------
 # WHAT IS THIS TOOL?

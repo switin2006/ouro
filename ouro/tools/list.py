@@ -2,8 +2,8 @@ import os
 import fnmatch
 import json
 from typing import List, Optional
-from utils.schema_helper import tool
-from utils.secure_fs import resolve_path, SecurityError
+from ouro.utils.schema_helper import tool
+from ouro.utils.secure_fs import resolve_path, SecurityError
 
 @tool
 def list_files(path: str = ".", ignore: Optional[List[str]] = None) -> str:

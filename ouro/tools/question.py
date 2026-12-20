@@ -1,6 +1,6 @@
 import json
 from typing import List
-from utils.schema_helper import tool
+from ouro.utils.schema_helper import tool
 
 
 @tool
@@ -14,7 +14,7 @@ def question_tool(questions: List[str]) -> str:
 
     :param questions: The questions to ask the user.
     """
-    from tool_registry import ask_user  # lazy: tool_registry imports this module
+    from ouro.tool_registry import ask_user  # lazy: tool_registry imports this module
 
     result = {"status": "failed", "output": "", "answers": [], "error": None}
 

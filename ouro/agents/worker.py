@@ -9,8 +9,8 @@ differences:
 """
 from typing import Generator
 
-from agents.core import AgentCore
-from utils.config import AgentEvent, Config
+from ouro.agents.core import AgentCore
+from ouro.utils.config import AgentEvent, Config
 
 
 class WorkerAgent(AgentCore):

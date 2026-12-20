@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-import cli
+from ouro import cli
 
 
 def shown(result):

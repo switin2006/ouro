@@ -1,7 +1,7 @@
 import os
 import json
-from utils.schema_helper import tool
-from utils.secure_fs import resolve_path, SecurityError
+from ouro.utils.schema_helper import tool
+from ouro.utils.secure_fs import resolve_path, SecurityError
 
 @tool
 def write_file(file_path: str, content: str) -> str:

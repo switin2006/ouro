@@ -5,7 +5,7 @@ import urllib.error
 import html
 import re
 from typing import Optional
-from utils.schema_helper import tool
+from ouro.utils.schema_helper import tool
 
 # ------------------------------------------------------------------
 # CONFIGURATION

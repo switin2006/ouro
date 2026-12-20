@@ -1,6 +1,6 @@
 import json
 from typing import Optional
-from utils.schema_helper import tool
+from ouro.utils.schema_helper import tool
 
 
 @tool
@@ -51,7 +51,7 @@ def spawn_agent(
     # initialising → AttributeError. The lazy import runs only when this
     # function is actually called at runtime, by which time everything is ready.
     try:
-        from agents.worker import WorkerAgent
+        from ouro.agents.worker import WorkerAgent
     except ImportError as e:
         result["error"]  = f"Failed to import WorkerAgent: {e}"
         result["output"] = result["error"]

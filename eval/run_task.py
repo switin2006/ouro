@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 import tasklib
-from tool_registry import shorten
+from ouro.tool_registry import shorten
 from sandbox.docker_env import DISABLED_TOOLS, IMAGE, RUNTIME, RUNTIME_PYTHON, Container, text
 
 GIT = ("git", "-c", "safe.directory=*", "-c", "user.name=eval", "-c", "user.email=eval@localhost",

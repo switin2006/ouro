@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-import tool_registry
-from tools.edit import edit_file
-from tools.grep import grep_tool
+from ouro import tool_registry
+from ouro.tools.edit import edit_file
+from ouro.tools.grep import grep_tool
 
 
 def run(result: str) -> dict:

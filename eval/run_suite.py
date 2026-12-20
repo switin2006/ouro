@@ -271,7 +271,7 @@ def main():
     tries = 1 if args.set == "swebench" else 2
     args.max_turns = args.max_turns or (60 if args.set == "swebench" else 40)
 
-    from utils.config import Config
+    from ouro.utils.config import Config
     if not args.fake and not Config.OPENAI_API_KEY:
         raise SystemExit("No API key. Set NVIDIA_API_KEY or OPENROUTER_API_KEY in .env, or use --fake oracle to test the pipeline.")
     if not args.fake and not (Config.IS_OPENROUTER or Config.IS_NVIDIA):
@@ -282,7 +282,7 @@ def main():
     if model.endswith(":free") and args.workers > 1:
         raise SystemExit("use --workers 1 with a free model, so attempts don't compete for its daily requests")
 
-    from utils.prompts import load_prompts
+    from ouro.utils.prompts import load_prompts
     try:
         load_prompts(args.variant)
     except ValueError as e:

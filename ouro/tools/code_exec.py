@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 from typing import Optional
-from utils.schema_helper import tool
+from ouro.utils.schema_helper import tool
 
 # ------------------------------------------------------------------
 # SAFE EXEC CONFIGURATION

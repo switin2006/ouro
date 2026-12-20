@@ -12,7 +12,7 @@ if ROOT not in sys.path:
 def sandbox(tmp_path, monkeypatch):
     """Point the file-tool sandbox at a fresh temporary project folder."""
     import pathlib
-    from utils import secure_fs
+    from ouro.utils import secure_fs
 
     root = pathlib.Path(tmp_path).resolve()
     monkeypatch.setattr(secure_fs, "PROJECT_ROOT", root)
@@ -23,6 +23,6 @@ def sandbox(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def no_run_logs(monkeypatch):
     """Tests never write run logs into the repo; a test can point them elsewhere."""
-    from utils.config import Config
+    from ouro.utils.config import Config
 
     monkeypatch.setattr(Config, "RUN_LOG_DIR", "off")

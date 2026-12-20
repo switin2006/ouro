@@ -19,13 +19,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, Generator, Optional
 
-import tool_registry
-from tool_registry import execute_tool_call, format_for_model
-from utils.config import AgentEvent, Config
-from utils.context import ContextManager
-from utils.llm import extra_body, make_client
-from utils.prompts import get_system_prompt
-from utils.runlog import RunLog
+from ouro import tool_registry
+from ouro.tool_registry import execute_tool_call, format_for_model
+from ouro.utils.config import AgentEvent, Config
+from ouro.utils.context import ContextManager
+from ouro.utils.llm import extra_body, make_client
+from ouro.utils.prompts import get_system_prompt
+from ouro.utils.runlog import RunLog
 
 STEP_LIMIT_NOTE = (
     "[Ouro] You have reached the step limit for this request. Do not call any more tools. "

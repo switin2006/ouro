@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import viewlog
-from utils.config import Config
+from ouro import viewlog
+from ouro.utils.config import Config
 
 
 def event(kind, **data):

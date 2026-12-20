@@ -3,7 +3,7 @@ import urllib.request
 import urllib.parse
 import urllib.error
 from typing import Optional, Literal
-from utils.schema_helper import tool
+from ouro.utils.schema_helper import tool
 
 # ------------------------------------------------------------------
 # CONFIGURATION

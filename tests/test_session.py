@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-import cli
-from session import Approvals, UndoHistory
-from tools.edit import edit_file
-from tools.write import write_file
+from ouro import cli
+from ouro.session import Approvals, UndoHistory
+from ouro.tools.edit import edit_file
+from ouro.tools.write import write_file
 
 
 def run(history, tool, **args):

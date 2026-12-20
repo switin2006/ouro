@@ -22,7 +22,7 @@ import os
 import hashlib
 from typing import Optional
 
-from utils.config import Config
+from ouro.utils.config import Config
 
 _ROUTER_MODEL   = os.getenv("ROUTER_MODEL", "").strip() or Config.MODEL_ID
 if Config.IS_OPENROUTER and "/" not in _ROUTER_MODEL:
@@ -114,7 +114,7 @@ def _llm_classify(user_input: str) -> str:
     the one-word response. Raises on failure so the caller can fall
     back gracefully.
     """
-    from utils.llm import extra_body, make_client
+    from ouro.utils.llm import extra_body, make_client
 
     client = make_client()
     response = client.chat.completions.create(

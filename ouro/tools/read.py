@@ -2,8 +2,8 @@ import os
 import mimetypes
 import json
 from typing import Optional
-from utils.schema_helper import tool
-from utils.secure_fs import resolve_path, SecurityError
+from ouro.utils.schema_helper import tool
+from ouro.utils.secure_fs import resolve_path, SecurityError
 
 # ---------------------------------------------------------
 # CONFIGURATION

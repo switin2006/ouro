@@ -19,7 +19,8 @@ RUNTIME = "ouro-eval-runtime"           # volume with a standalone Python and Ou
 RUNTIME_PYTHON = "/rt/venv/bin/python"
 
 # The only files of this repository a task container gets. Never eval/ or .env.
-AGENT_SOURCE = ("main.py", "tool_registry.py", "agents", "tools", "utils")
+AGENT_SOURCE = ("__init__.py", "main.py", "tool_registry.py", "agents", "tools", "utils")
+PACKAGE = "ouro"
 
 # Web access would allow looking up the fix, questions have nobody to answer
 # them, and workers or code_exec would escape the accounting or the task's Python.
@@ -65,13 +66,14 @@ def ensure_runtime():
 def stage_agent(dest, variant="v000"):
     """Copy the agent's source and one prompt variant, and nothing else, to a folder that gets mounted read-only."""
     dest.mkdir(parents=True, exist_ok=True)
+    (dest / PACKAGE).mkdir(exist_ok=True)
     for name in AGENT_SOURCE:
-        src = ROOT / name
+        src = ROOT / PACKAGE / name
         if src.is_dir():
-            shutil.copytree(src, dest / name, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+            shutil.copytree(src, dest / PACKAGE / name, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
         else:
-            shutil.copy(src, dest / name)
-    prompts = Path("variants") / variant / "prompts.json"
+            shutil.copy(src, dest / PACKAGE / name)
+    prompts = Path(PACKAGE) / "variants" / variant / "prompts.json"
     (dest / prompts).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(ROOT / prompts, dest / prompts)
     shutil.copy(HERE / "agent_entry.py", dest / "agent_entry.py")
@@ -82,7 +84,7 @@ def agent_changed(staged, variant="v000"):
     def contents(root):
         files = {}
         for name in (*AGENT_SOURCE, f"variants/{variant}/prompts.json"):
-            top = root / name
+            top = root / PACKAGE / name
             for f in (top.rglob("*.py") if top.is_dir() else [top] if top.exists() else []):
                 files[f.relative_to(root).as_posix()] = f.read_bytes().replace(b"\r\n", b"\n")
         return files

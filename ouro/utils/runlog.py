@@ -12,7 +12,7 @@ import time
 import uuid
 from typing import Optional
 
-from utils.config import Config
+from ouro.utils.config import Config
 
 _OFF = {"", "off", "none", "0", "false", "no"}
 

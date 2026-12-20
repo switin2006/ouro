@@ -2,9 +2,9 @@ import subprocess
 import os
 import json
 from typing import Optional
-from utils.schema_helper import tool
-from utils.secure_fs import resolve_path, SecurityError
-from utils.config import Config
+from ouro.utils.schema_helper import tool
+from ouro.utils.secure_fs import resolve_path, SecurityError
+from ouro.utils.config import Config
 
 @tool
 def bash_tool(command: str, workdir: Optional[str] = None, timeout: int = Config.BASH_TIMEOUT_MS) -> str:

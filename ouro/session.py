@@ -5,7 +5,7 @@ back, and approvals the user gave with "always".
 import os
 from typing import Dict, List, Optional
 
-from utils.secure_fs import SecurityError, resolve_path
+from ouro.utils.secure_fs import SecurityError, resolve_path
 
 FILE_TOOLS = ("write_file", "edit_file")
 

@@ -5,13 +5,14 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-import agents.core
-import main
-import tool_registry
-from agents.worker import WorkerAgent
-from tool_registry import format_for_model, shorten
-from utils.config import Config, _env_int
-from utils.prompts import PROMPT_TEMPLATES
+import ouro.agents.core  # noqa: F401
+from ouro import agents
+from ouro import main
+from ouro import tool_registry
+from ouro.agents.worker import WorkerAgent
+from ouro.tool_registry import format_for_model, shorten
+from ouro.utils.config import Config, _env_int
+from ouro.utils.prompts import PROMPT_TEMPLATES
 
 
 def tool_message(*names):
@@ -55,7 +56,7 @@ def test_long_output_keeps_start_and_end():
 
 def test_read_file_has_no_duplicate_content(sandbox):
     (sandbox / "a.py").write_text("x = 1\n", encoding="utf-8")
-    from tools.read import read_file
+    from ouro.tools.read import read_file
     result = json.loads(read_file("a.py"))
     assert "raw_content" not in result
     assert "00001| x = 1" in result["output"]
@@ -195,7 +196,7 @@ def test_prompts_share_the_working_method(persona):
 
 @pytest.mark.parametrize("pattern", ["../*", "src/../../*", "/etc/*", "C:/Windows/*"])
 def test_glob_stays_in_project(sandbox, pattern):
-    from tools.glob import glob_tool
+    from ouro.tools.glob import glob_tool
     result = json.loads(glob_tool(pattern))
     if os.name == "nt" or ":" not in pattern:       # "C:" is an ordinary folder name on Linux
         assert result["status"] == "failed"
@@ -205,7 +206,7 @@ def test_glob_stays_in_project(sandbox, pattern):
 def test_glob_hides_blocked_files(sandbox):
     (sandbox / ".env").write_text("SECRET=1", encoding="utf-8")
     (sandbox / "app.py").write_text("", encoding="utf-8")
-    from tools.glob import glob_tool
+    from ouro.tools.glob import glob_tool
     result = json.loads(glob_tool("*", exclude=None))
     hidden = json.loads(glob_tool(".*"))
     assert "app.py" in result["matches"]
@@ -214,7 +215,7 @@ def test_glob_hides_blocked_files(sandbox):
 
 def test_question_without_a_user_does_not_block(monkeypatch):
     monkeypatch.setattr(tool_registry, "_question_handler", None)
-    from tools.question import question_tool
+    from ouro.tools.question import question_tool
     result = json.loads(question_tool(["Which database?"]))
     assert result["status"] == "success"
     assert "reasonable assumption" in result["output"]
@@ -222,7 +223,7 @@ def test_question_without_a_user_does_not_block(monkeypatch):
 
 def test_question_uses_the_registered_handler(monkeypatch):
     monkeypatch.setattr(tool_registry, "_question_handler", lambda qs: ["Postgres"])
-    from tools.question import question_tool
+    from ouro.tools.question import question_tool
     result = json.loads(question_tool(["Which database?"]))
     assert result["answers"] == ["Postgres"]
     assert "A: Postgres" in result["output"]
@@ -230,7 +231,7 @@ def test_question_uses_the_registered_handler(monkeypatch):
 
 # ── Provider selection ─────────────────────────────────────────────
 
-from utils.config import (  # noqa: E402
+from ouro.utils.config import (  # noqa: E402
     DEFAULT_NVIDIA_MODEL, DEFAULT_OPENROUTER_MODEL, NVIDIA_BASE_URL, OPENROUTER_BASE_URL, resolve_backend,
 )
 
@@ -270,7 +271,7 @@ def test_custom_endpoint_without_openrouter_key():
 
 
 def test_provider_pinning(monkeypatch):
-    from utils import llm
+    from ouro.utils import llm
     monkeypatch.setattr(Config, "IS_OPENROUTER", True)
     monkeypatch.setattr(Config, "PROVIDER_ORDER", ())
     assert llm.extra_body() == {}
@@ -298,7 +299,7 @@ def test_requests_carry_provider_pinning(monkeypatch):
 
 
 def test_missing_key_message_mentions_openrouter(monkeypatch):
-    from utils import llm
+    from ouro.utils import llm
     monkeypatch.setattr(Config, "OPENAI_API_KEY", "")
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
         llm.make_client()
@@ -336,7 +337,7 @@ def test_broken_tool_arguments_do_not_run_the_tool(monkeypatch):
 
 # ── Prompt variants ────────────────────────────────────────────────
 
-from utils import prompts as prompt_module  # noqa: E402
+from ouro.utils import prompts as prompt_module  # noqa: E402
 
 
 def good_prompts(**changes):

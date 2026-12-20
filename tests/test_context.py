@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from utils.context import ContextManager
+from ouro.utils.context import ContextManager
 
 SYSTEM = {"role": "system", "content": "system prompt"}
 
@@ -100,8 +100,9 @@ def test_huge_tool_result_is_truncated():
 
 def test_long_agent_session_stays_valid(monkeypatch):
     """Drive the real Agent loop for 20 turns with a fake model and large tool output."""
-    import agents.core
-    import main
+    import ouro.agents.core  # noqa: F401
+    from ouro import agents
+    from ouro import main
 
     agent = main.Agent(client=object(), log=False)
     agent.memory = ContextManager(agent.system_prompt, model_limit=8000, max_output=1000)

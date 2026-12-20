@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from typing import Any, Optional, Dict, List
 from dotenv import load_dotenv
 
-# Load .env file explicitly from the Ouro root directory
-_root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-load_dotenv(os.path.join(_root_dir, ".env"))
+from ouro.utils.paths import DATA, ENV_FILE
+
+load_dotenv(ENV_FILE)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -113,7 +113,7 @@ class Config:
     # ── Run logs ───────────────────────────────────────────────────
     # One JSONL file per session with every model call and tool call.
     # Set OURO_RUN_LOG_DIR=off to turn logging off.
-    RUN_LOG_DIR: str = os.getenv("OURO_RUN_LOG_DIR", os.path.join(_root_dir, "runs"))
+    RUN_LOG_DIR: str = os.getenv("OURO_RUN_LOG_DIR", str(DATA / "runs"))
 
 
 

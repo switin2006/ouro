@@ -36,17 +36,13 @@ def _scan_and_load_tools(force_reload: bool = False):
     temp_map = {}
     temp_schemas = []
     
-    # Check root path is in sys.path to allow 'tools.module' imports
-    if _root_dir not in sys.path:
-        sys.path.insert(0, _root_dir)
-
     # 3. Walk the tools directory only once
     for root, _, files in os.walk(TOOLS_DIR):
         for file in files:
             if file.endswith(".py") and not file.startswith("__"):
                 # Calculate module path (e.g., "tools.file_ops")
                 rel_path = os.path.relpath(os.path.join(root, file), _root_dir)
-                module_path = rel_path.replace(os.sep, ".").replace(".py", "")
+                module_path = "ouro." + rel_path.replace(os.sep, ".").replace(".py", "")
 
                 try:
                     # Import or Reload logic
@@ -90,7 +86,7 @@ def get_tool_map(refresh: bool = False) -> Dict[str, Callable]:
 
 def get_agent_tool_schemas(exclude=(), refresh: bool = False) -> List[Dict[str, Any]]:
     """Schemas the model is offered: every tool except those excluded or disabled in config."""
-    from utils.config import Config
+    from ouro.utils.config import Config
 
     hidden = set(exclude) | set(Config.DISABLED_TOOLS)
     return [
@@ -151,7 +147,7 @@ def format_for_model(tool_name: str, raw: str, limit: int = None) -> str:
     Tools return JSON so the CLI can show badges and diffs. The model reads
     better from plain text: no escaped newlines, no duplicated fields.
     """
-    from utils.config import Config
+    from ouro.utils.config import Config
 
     limit = limit or Config.MAX_TOOL_OUTPUT_CHARS
     try:
