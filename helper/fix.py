@@ -152,7 +152,7 @@ def check_proof(snapshot, patch, claim, time_limit=300):
     claim = claim or own_proof(patch)
     if not claim:
         return {"proven": False, "reason": "There is no test that failed before the change and passes after it."}
-    command = claim["command"]
+    command = claim["command"].removeprefix(f"cd {WORK} && ")       # it starts there anyway
     tests = [t.removeprefix(f"{WORK}/").removeprefix("./") for t in claim["tests"]]
 
     def run():

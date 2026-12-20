@@ -66,7 +66,7 @@ flowchart LR
 
 ## Good to know
 
-- GitHub doesn't start your other workflows for pull requests opened by a workflow. Close and reopen the pull request to run your tests on it.
+- If you have a workflow that tests pull requests, GitHub waits for your approval before it runs on Ouro's. Look at the change first, then click *Approve workflows to run* on the pull request.
 - The commit carries the name of the person who added the label.
 - To try again, remove the label and add it again. Each run opens its own pull request.
 - The result of each run (`patch.diff` and `report.json`) is kept for 7 days on the run's page.

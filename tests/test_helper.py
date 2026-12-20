@@ -137,6 +137,11 @@ def test_without_a_real_proof_it_says_so(proof):
     assert "Not proven" in publish.proof_section(proof)
 
 
+def test_headings_and_lists_still_work():
+    text = "## Summary\n\n1. **Fix:** `a.py` → done\n- [x] tested"
+    assert publish.plain(text) == text
+
+
 # ── When there is nothing to publish ───────────────────────────────
 
 @pytest.mark.parametrize("report, expected", [

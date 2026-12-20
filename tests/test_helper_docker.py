@@ -18,7 +18,7 @@ pytestmark = [
 
 COMMAND = "python -m pytest -q test_shop.py"
 TEST = "import shop\n\n\ndef test_total():\n    assert shop.total([1, 2]) == 3\n"
-BEFORE = ("prove_fix", {"stage": "before", "command": COMMAND, "test_files": ["test_shop.py"]})
+BEFORE = ("prove_fix", {"stage": "before", "command": "cd /work && " + COMMAND, "test_files": ["test_shop.py"]})
 AFTER = ("prove_fix", {"stage": "after"})
 WRITE_TEST = ("write_file", {"file_path": "test_shop.py", "content": TEST})
 FIX = ("edit_file", {"file_path": "shop.py", "old_text": "max(prices)", "new_text": "sum(prices)"})
@@ -62,6 +62,7 @@ def test_a_fix_with_a_proof(tmp_path):
     report, patch, _ = solve(tmp_path, call(*WRITE_TEST), call(*BEFORE), call(*FIX), call(*AFTER), say("Fixed."))
     assert report["outcome"] == "fixed" and report["answer"] == "Fixed."
     assert report["proof"]["proven"] and report["proof"]["before"] == "assert 2 == 3"
+    assert report["proof"]["command"] == COMMAND
     assert "+    return sum(prices)" in patch and "test_shop.py" in patch
     assert "made-by-setup" not in patch
 

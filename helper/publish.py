@@ -41,7 +41,8 @@ def plain(value, limit=MAX_TEXT):
     text = "".join(c for c in text if c in "\n\t" or c.isprintable())
     if len(text) > limit:
         text = text[:limit] + " …"
-    for mark in ("@", "#", "<", "![", "://", "GH-", "gh-"):
+    text = re.sub(r"#(?=\d)", "#" + HIDDEN, text)       # "#12" is an issue, "## Title" is fine
+    for mark in ("@", "<", "![", "://", "GH-", "gh-"):
         text = text.replace(mark, mark[0] + HIDDEN + mark[1:])
     return text
 
