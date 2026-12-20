@@ -96,6 +96,7 @@ from rich.rule import Rule
 from rich import box
 from rich.markup import escape
 
+from ouro import __version__
 from ouro.main import Agent, AgentEvent, Config
 from ouro.agents.router import route_persona
 from ouro.session import Approvals, UndoHistory
@@ -609,6 +610,7 @@ async def main_loop(persona: str = "auto"):
 
 def parse_args():
     parser = argparse.ArgumentParser(
+        prog="ouro",
         description="Ouro — a terminal coding agent with its own benchmark",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -637,10 +639,14 @@ def parse_args():
         default="auto",
         help="Agent persona (default: auto — routes per message)",
     )
+    parser.add_argument("--version", action="version", version=f"ouro {__version__}")
     return parser.parse_args()
 
 
 def main_sync():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
     asyncio.run(main_loop(persona=args.persona))
 
