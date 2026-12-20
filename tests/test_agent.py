@@ -331,3 +331,52 @@ def test_broken_tool_arguments_do_not_run_the_tool(monkeypatch):
     assert ran == []
     assert "not valid JSON" in agent.memory.messages[-2]["content"]
     assert json.loads(agent.memory.messages[2]["tool_calls"][0]["function"]["arguments"]) == {}
+
+
+# ── Prompt variants ────────────────────────────────────────────────
+
+from utils import prompts as prompt_module  # noqa: E402
+
+
+def good_prompts(**changes):
+    return {**{p: "text" for p in prompt_module.PARTS}, **changes}
+
+
+def test_v000_is_valid_and_used_by_default():
+    data = prompt_module.load_prompts()
+    assert PROMPT_TEMPLATES["coder"] == data["core"] + data["coder"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"core": "only one part"},
+    good_prompts(coder=""),
+    good_prompts(extra="x"),
+    good_prompts(core="x" * prompt_module.MAX_CHARS),
+    ["not", "a", "dict"],
+])
+def test_bad_prompts_are_rejected(bad):
+    with pytest.raises(ValueError):
+        prompt_module.check_prompts(bad)
+
+
+def test_loading_a_variant(tmp_path, monkeypatch):
+    monkeypatch.setattr(prompt_module, "VARIANTS_DIR", tmp_path)
+    (tmp_path / "v001").mkdir()
+    (tmp_path / "v001" / "prompts.json").write_text(json.dumps(good_prompts(core="new")), encoding="utf-8")
+    assert prompt_module.load_prompts("v001")["core"] == "new"
+    (tmp_path / "v001" / "prompts.json").write_text("{broken", encoding="utf-8")
+    for variant in ("v001", "v002", "../v001", "latest"):
+        with pytest.raises(ValueError):
+            prompt_module.load_prompts(variant)
+
+
+def test_busy_provider_is_not_reported_as_a_payment_problem(monkeypatch):
+    agent = main.Agent(client=object(), log=False)
+
+    def busy(**kwargs):
+        raise Exception("Error code: 503 - PROVIDER_UNAVAILABLE: too many requests, even after waiting")
+
+    agent.client = NS(chat=NS(completions=NS(create=busy)))
+    monkeypatch.setattr(agents.core.time, "sleep", lambda s: pytest.fail("should not retry again"))
+    message = next(e.content for e in agent.chat("hi") if e.type == "error")
+    assert "too many requests" in message and "payment" not in message

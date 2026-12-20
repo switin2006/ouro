@@ -1,5 +1,5 @@
 # Core
-openai>=1.40.0          # OpenAI-compatible client used to talk to local Ollama
+openai>=1.40.0          # client for any OpenAI-compatible API
 python-dotenv
 rich
 prompt_toolkit

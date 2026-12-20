@@ -10,7 +10,8 @@ per attempt and refuses further calls once an attempt reaches its cost cap.
 
 Free APIs limit requests per minute, and some count failed requests towards a
 daily limit, so the proxy spaces requests out and does the few retries itself.
-When it gives up it answers 402, which the agent treats as final.
+"Too many requests" pauses every attempt, not just the one that hit it. When
+the proxy gives up it answers with PROVIDER_UNAVAILABLE, which ends the attempt.
 
 With FAKE_DIR set, replies come from <FAKE_DIR>/<attempt>.json (a list of
 assistant messages) instead of a real model. That tests the whole pipeline
@@ -35,17 +36,19 @@ FAKE_DIR = os.environ.get("FAKE_DIR", "")
 # Seconds between requests, and waits before each retry.
 SPACING = float(os.environ.get("SPACING", "0") or 0)
 RETRY_WAITS = (20, 40)
+BUSY_WAITS = (5, 10, 20, 30, 60, 120, 120)     # after "too many requests"; it often clears within seconds
 
 usage = {}
 lock = threading.Lock()
 pace_lock = threading.Lock()
 last_request = 0.0
+pause_until = 0.0
 
 
 def totals(attempt):
     return usage.setdefault(attempt, {
         "calls": 0, "errors": 0, "cost": 0.0, "prompt_tokens": 0,
-        "completion_tokens": 0, "capped": False, "hosts": [], "last_error": "",
+        "completion_tokens": 0, "capped": False, "hosts": [], "last_error": "", "seconds": 0.0, "slowest": 0.0, "busy": 0,
     })
 
 
@@ -62,12 +65,11 @@ def fake_reply(attempt, n):
 
 
 def wait_turn():
-    """Keep requests at least SPACING seconds apart, across all attempts."""
+    """Keep requests at least SPACING seconds apart, and respect a pause, across all attempts."""
     global last_request
-    if SPACING:
-        with pace_lock:
-            time.sleep(max(0.0, last_request + SPACING - time.time()))
-            last_request = time.time()
+    with pace_lock:
+        time.sleep(max(0.0, last_request + SPACING - time.time(), pause_until - time.time()))
+        last_request = time.time()
 
 
 def retryable(status, data):
@@ -75,16 +77,24 @@ def retryable(status, data):
     return status >= 500 or (status == 429 and "per-day" not in json.dumps(data))
 
 
-def call_model(body):
-    for wait in (*RETRY_WAITS, None):
+def call_model(body, on_busy=lambda: None):
+    global pause_until
+    tries = 0
+    while True:
         wait_turn()
         status, data = forward(body)
         # A provider can report a failure inside a 200 reply.
         if status == 200 and not data.get("choices"):
             status = 502
-        if status == 200 or wait is None or not retryable(status, data):
+        waits = BUSY_WAITS if status == 429 else RETRY_WAITS
+        if status == 200 or tries >= len(waits) or not retryable(status, data):
             return status, data
-        time.sleep(wait)
+        if status == 429:
+            on_busy()
+            pause_until = max(pause_until, time.time() + waits[tries])
+        else:
+            time.sleep(waits[tries])
+        tries += 1
 
 
 def forward(body):
@@ -120,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
+        self.send_header("x-should-retry", "false")     # the client library would repeat the retries done here
         self.end_headers()
         self.wfile.write(raw)
 
@@ -142,8 +153,12 @@ class Handler(BaseHTTPRequestHandler):
                 t["capped"] = True
                 return self.send(402, {"error": {"message": "cost cap for this attempt reached"}})
             n = t["calls"]
-        status, data = fake_reply(attempt, n) if FAKE_DIR else call_model(body)
+        start = time.time()
+        status, data = fake_reply(attempt, n) if FAKE_DIR else call_model(body, lambda: t.update(busy=t["busy"] + 1))
+        waited = time.time() - start
         with lock:
+            t["seconds"] += waited
+            t["slowest"] = max(t["slowest"], waited)
             if status == 200:
                 u = data.get("usage") or {}
                 t["calls"] += 1
@@ -156,7 +171,8 @@ class Handler(BaseHTTPRequestHandler):
                 t["errors"] += 1
                 t["last_error"] = f"{status}: {json.dumps(data)[:300]}"
         if status == 429 or status >= 500:
-            status = 402    # retries are used up; stop the agent from adding more
+            reason = "too many requests" if status == 429 else f"error {status}"
+            status, data = 503, {"error": {"message": f"PROVIDER_UNAVAILABLE: {reason}, even after waiting"}}
         self.send(status, data)
 
 

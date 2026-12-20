@@ -10,14 +10,14 @@
   \___/   \___/  |_| \_\  \___/
 ```
 
-### A terminal coding agent that is learning to improve itself
+### A terminal coding agent with its own benchmark
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 [![Inference](https://img.shields.io/badge/Inference-OpenAI--compatible-FF6B00?style=flat-square)](#configuration)
 [![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)](#development)
 
-**[Quick start](#quick-start)** · **[Tools](#tools)** · **[How it works](#how-it-works)** · **[Safety](#safety)** · **[Roadmap](#roadmap-self-improvement)**
+**[Quick start](#quick-start)** · **[Tools](#tools)** · **[How it works](#how-it-works)** · **[Safety](#safety)** · **[Benchmark](#benchmark)**
 
 </div>
 
@@ -25,7 +25,7 @@
 
 **Ouro** is an autonomous coding agent that runs in your terminal. It plans work, reads and edits files, runs code, searches the web and hands sub-tasks to worker agents, using 13 native function-calling tools. Every file write, shell command and code run waits for your approval.
 
-The next step is making it **improve itself**: a reflective loop where Ouro reads its own failed runs, proposes a fix to its prompts and tools, tests it on a benchmark, and keeps only the changes that measurably help. See the [roadmap](#roadmap-self-improvement).
+It also comes with a **benchmark runner** that lets Ouro solve public coding problems by itself in an isolated container, grades the results, and records cost, tokens and every step. See [Benchmark](#benchmark).
 
 > **Why "Ouro"?** It's short for *ouroboros*, the snake that eats its own tail: a loop that feeds on its own output.
 
@@ -52,7 +52,7 @@ pip install -r requirements.txt
 
 ```dotenv
 NVIDIA_API_KEY="nvapi-..."
-# NVIDIA_MODEL="nvidia/nemotron-3.5-lightning-30b-a3b"   # the default
+# NVIDIA_MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"   # the default
 
 # or, with NVIDIA_API_KEY left out:
 # OPENROUTER_API_KEY="sk-or-..."
@@ -79,26 +79,11 @@ On Windows, `ouro.bat` runs it from any folder. Add the install folder to your u
 
 ## Example session
 
-```text
-[19:24] ❯ Add a /health endpoint to app.py and test it
+A real session: Ouro finds two bugs in a small shopping cart, asks before each change and command, and checks its fix with the tests. It took 24 seconds with a free model.
 
-→ CODER persona
-
-  🗺️  plan        action=create              ✓ done
-  📖  read_file   file_path=app.py           ✓ done
-  ────────────── ⚠ Approve edit_file? ──────────────
-  file_path: app.py
-  old_text: app = Flask(__name__)
-  new_text: app = Flask(__name__) ...
-    Allow? (y/N) ❯ y
-  🔧  edit_file   file_path=app.py           ✓ done
-  ────────────── ⚠ Approve bash_tool? ──────────────
-  command: python -m pytest -q
-    Allow? (y/N) ❯ y
-  ⚡  bash_tool   command=python -m pytest   ✓ done
-
-  ◯ Ouro: Added GET /health returning {"status": "ok"}; 4 tests pass.
-```
+<div align="center">
+<img src="assets/session.png" alt="Ouro in the terminal: it reads the files, runs the failing tests, shows the fix as a diff after approval, reruns the tests and explains the two bugs" width="720">
+</div>
 
 ---
 
@@ -188,21 +173,31 @@ By default every message is routed to a persona by a small classifier call, with
 
 ---
 
-## Roadmap: self-improvement
+## Benchmark
 
-The full plan is in **[docs/self-improvement-plan.md](docs/self-improvement-plan.md)**.
+| Set | What | Size |
+|---|---|---|
+| Polyglot development | Hard Python exercises from Aider's Polyglot benchmark | 14 |
+| Polyglot held-out | More of the same, never used for tuning | 20 |
+| SWE-bench | Real Django bugs, graded by the official SWE-bench grader | 8 |
 
-| Phase | What | Status |
-|---|---|:---:|
-| 0 | Fix bugs that would distort scores; add tests | ✅ Done |
-| 1 | Task sets: 34 Aider Polyglot Python tasks (14 development, 20 held-out) and 8 SWE-bench Django tasks for the real-world score | ⏳ In progress |
-| 2 | Runner and grader in Docker, model access, baseline score and cost | ⏳ Runner works, baseline next |
-| 3 | Prompts stored as editable variants | ⬜ |
-| 4 | Reflective loop (GEPA-style): learn from failed runs, keep what helps | ⬜ |
-| 5 | Evolve tool code too (optional) | ⬜ |
-| 6 | Held-out evaluation vs leaderboards and mini-SWE-agent, write-up | ⬜ |
+Each attempt runs in a container without internet access, hidden tests or solutions, and is graded in a fresh one. How to run it: **[eval/README.md](eval/README.md)**.
 
-Results will be reported on tasks the loop never sees while choosing changes.
+### Results
+
+With `nemotron-3.5-super-vl-120b`, a free model on NVIDIA:
+
+| Test | Solved |
+|---|---|
+| **SWE-bench Verified Mini**, 8 real Django bugs, one try each | **6 of 8** |
+
+The Django fixes were checked with the official SWE-bench grader, and took 19 model calls and about 90 seconds each on average. Fixed: `9296`, `11951`, `12143`, `12155`, `12276`, `12713`. Not fixed: `11848`, `12325`.
+
+**How to read this:** this is a small sample with one attempt per bug, so another run could differ by one or two. SWE-bench is public, so a model may have seen some of the fixes during its training.
+
+### Idea for later: self-improvement
+
+The runner was built so that Ouro could optimize its own instructions: read its failed runs, change one thing in its prompts, and keep the change only if the score goes up. **That loop is designed but not built.** The design is in **[docs/self-improvement-plan.md](docs/self-improvement-plan.md)**.
 
 ---
 
@@ -226,7 +221,7 @@ Settings live in `utils/config.py`. Set these in `.env` to override them:
 | Variable | Default | Purpose |
 |---|---|---|
 | `NVIDIA_API_KEY` | — | API key for NVIDIA's free API; used whenever it is set |
-| `NVIDIA_MODEL` | `nvidia/nemotron-3.5-lightning-30b-a3b` | Model on NVIDIA |
+| `NVIDIA_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Model on NVIDIA |
 | `OPENROUTER_API_KEY` | — | API key for OpenRouter; used when no NVIDIA key is set |
 | `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash` | Model on OpenRouter; ids contain a `/` |
 | `OURO_PROVIDER_ORDER` | — | OpenRouter hosts to use, in order, with no fallback, e.g. `deepinfra,together` |
@@ -241,6 +236,7 @@ Settings live in `utils/config.py`. Set these in `.env` to override them:
 | `OURO_MAX_TOOL_OUTPUT` | `12000` | Longest tool output the model sees, in characters |
 | `OURO_BASH_TIMEOUT_MS` | `120000` | Default timeout for shell commands |
 | `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
+| `OURO_VARIANT` | `v000` | Prompt version to use, a folder in `variants/` |
 | `OURO_RUN_LOG_DIR` | `runs/` in the install folder | Where run logs go; `off` turns them off |
 
 Parallel tool calls (4) are set in code.
@@ -264,12 +260,13 @@ ouro/
 ├── utils/
 │   ├── config.py       # Settings and the AgentEvent type
 │   ├── context.py      # Memory and token budgeting
-│   ├── prompts.py      # Shared working method + persona focus
+│   ├── prompts.py      # Loads the prompts from variants/
 │   ├── llm.py          # Model client and provider options
 │   ├── runlog.py       # JSONL run logs
 │   ├── schema_helper.py# @tool decorator and JSON schemas
 │   └── secure_fs.py    # Path sandbox and blocklist
 ├── tests/              # pytest suite
+├── variants/           # Prompt versions as JSON; v000 is the original
 ├── eval/               # Benchmark tasks, isolated runner and grading (see eval/README.md)
 └── docs/
     └── self-improvement-plan.md

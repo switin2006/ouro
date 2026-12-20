@@ -175,10 +175,16 @@ def print_banner(persona: str, tool_count: int = 0, auto_routed: bool = False):
     )
 
 
+def _one_line(value, limit: int = 40) -> str:
+    """A short preview of an argument that never breaks the line."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
 def print_tool_call(tool_name: str, args: dict):
     icon = TOOL_ICONS.get(tool_name, "🔩")
     args_preview = ", ".join(
-        f"[dim]{k}[/dim]=[cyan]{escape(str(v)[:40])}[/cyan]"
+        f"[dim]{k}[/dim]=[cyan]{escape(_one_line(v))}[/cyan]"
         for k, v in args.items()
         if v is not None
     )
@@ -195,7 +201,11 @@ def print_tool_result_summary(tool_name: str, raw_result: str):
         status = res.get("status", "")
         error  = res.get("error")
         if error:
-            badge = f"[bold red]✗ failed[/bold red]  [dim]{str(error)[:60]}[/dim]"
+            badge = f"[bold red]✗ failed[/bold red]  [dim]{escape(_one_line(error, 60))}[/dim]"
+        elif res.get("exit_code", 0) != 0:
+            badge = f"[bold red]✗ exit code {res['exit_code']}[/bold red]"
+        elif "exit_code" in res:
+            badge = "[bold green]✓ exit code 0[/bold green]"
         elif status == "success":
             badge = "[bold green]✓ done[/bold green]"
         else:
@@ -550,7 +560,7 @@ async def main_loop(persona: str = "auto"):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Ouro — a terminal coding agent built to improve itself",
+        description="Ouro — a terminal coding agent with its own benchmark",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"

@@ -63,9 +63,10 @@ def pull_images(tasks):
             subprocess.run(["docker", "pull", "-q", image], check=True)
 
 
-def run_grader(dataset, ids, predictions, run_id, workers, timeout):
+def run_grader(dataset, ids, predictions, run_id, workers, timeout, quiet=False):
     """Run the official grader and return its report (dict)."""
     WORK.mkdir(exist_ok=True)
+    output = {"capture_output": True} if quiet else {}
     args = [
         "-m", "swebench.harness.run_evaluation",
         "-d", dataset, "-id", run_id,
@@ -73,7 +74,7 @@ def run_grader(dataset, ids, predictions, run_id, workers, timeout):
     ]
     if NATIVE:
         cmd = [sys.executable, *args, "-p", predictions, "--report_dir", str(WORK)]
-        subprocess.run(cmd, cwd=WORK, check=False)
+        subprocess.run(cmd, cwd=WORK, check=False, **output)
     else:
         # Paths as the grader container sees them: eval/swebench is mounted at /work.
         inside = predictions if predictions == "gold" else f"/work/.grader/{Path(predictions).name}"
@@ -83,7 +84,7 @@ def run_grader(dataset, ids, predictions, run_id, workers, timeout):
             "-v", f"{HERE.as_posix()}:/work",
             IMAGE, "python", *args, "-p", inside, "--report_dir", "/work/.grader",
         ]
-        subprocess.run(cmd, check=False)
+        subprocess.run(cmd, check=False, **output)
     reports = sorted(WORK.glob(f"*.{run_id}.json"), key=lambda p: p.stat().st_mtime)
     if not reports:
         raise SystemExit(f"grader wrote no report for run {run_id}; see logs in {WORK}")

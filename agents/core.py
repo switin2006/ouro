@@ -175,6 +175,9 @@ class AgentCore:
                         "Restart the CLI after editing .env. "
                         f"Raw error: {msg}"
                     )
+                # The benchmark's proxy has already waited and retried.
+                if "PROVIDER_UNAVAILABLE" in msg:
+                    raise RuntimeError(f"The model provider stopped answering. {msg}")
                 if "402" in msg or "payment_required" in msg:
                     raise RuntimeError(
                         f"The provider at {Config.OPENAI_BASE_URL} needs payment or credit for this key. "

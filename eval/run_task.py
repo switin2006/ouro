@@ -57,6 +57,7 @@ def run_agent(task, attempt, out_dir, agent_src, proxy, time_limit, max_turns):
         "OPENAI_BASE_URL": f"http://proxy:8080/t/{attempt}/v1",
         "OPENAI_API_KEY": "held-by-the-proxy",
         "MODEL_ID": task["model"],
+        "OURO_VARIANT": task["variant"],
         "OURO_RUN_LOG_DIR": "/out/log",
         "OURO_DISABLED_TOOLS": DISABLED_TOOLS,
         "OURO_MAX_TURNS": str(max_turns),

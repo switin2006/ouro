@@ -49,6 +49,8 @@ RESULTS = ROOT / "results"
 SETS = ("smoke", "polyglot-dev", "polyglot-heldout", "swebench")
 # Attempts that say nothing about the agent. Not counted, and retried on the next run.
 NOT_COUNTED = ("model_error", "crashed", "grader_error")
+# One model call taking longer than this (with retries) means the provider was busy.
+BUSY_SECONDS = 300
 FIELDS = ("task", "attempt", "outcome", "solved", "solved_first", "cost", "prompt_tokens", "completion_tokens",
           "model_calls", "tool_calls", "seconds", "patch_lines", "hosts", "error")
 
@@ -83,7 +85,7 @@ def keep_awake(on):
 def request_spacing(config):
     """Seconds to leave between requests, just under what the free APIs allow per minute."""
     if config.IS_NVIDIA:
-        return 1.6      # 40 a minute
+        return 2.0      # about 40 a minute, less when it is busy
     if config.IS_OPENROUTER and config.MODEL_ID.endswith(":free"):
         return 3.2      # 20 a minute
     return 0.0
@@ -138,35 +140,28 @@ def classify(status, capped, has_patch, graded):
     return graded if has_patch else "no_patch"
 
 
-def grade_swebench(rows, run_dir, run_id, workers):
-    """Grade patches with the official grader. Returns {task: verdict}."""
+grader_lock = threading.Lock()
+
+
+def grade_swebench(task_id, attempt_dir, run_id, attempt):
+    """Grade one patch with the official grader and return the verdict."""
     import check_tasks
 
-    check_tasks.ensure_image()
-    check_tasks.WORK.mkdir(exist_ok=True)
-    verdicts = {}
-    for attempt in sorted({r["attempt"] for r in rows}):
-        group = [r for r in rows if r["attempt"] == attempt]
-        grade_id = f"{run_id}-{attempt}-{int(time.time())}"
+    patch = (attempt_dir / "patch.diff").read_bytes().decode("utf-8", "replace")
+    if not patch.strip():
+        return "no_patch"
+    with grader_lock:
+        check_tasks.ensure_image()
+        check_tasks.WORK.mkdir(exist_ok=True)
+        grade_id = f"{run_id}-{task_id}-{attempt}-{int(time.time())}"
         predictions = check_tasks.WORK / f"{grade_id}.jsonl"
-        ids = []
-        with open(predictions, "w", encoding="utf-8", newline="\n") as f:
-            for r in group:
-                patch = (run_dir / r["task"] / str(attempt) / "patch.diff").read_bytes().decode("utf-8", "replace")
-                if not patch.strip():
-                    verdicts[(r["task"], attempt)] = "no_patch"
-                    continue
-                ids.append(r["task"])
-                f.write(json.dumps({"instance_id": r["task"], "model_name_or_path": "ouro",
-                                    "model_patch": patch}) + "\n")
-        if not ids:
-            continue
-        report = check_tasks.run_grader("SWE-bench/SWE-bench_Verified", ids, str(predictions), grade_id, workers, 1800)
-        for i in ids:
-            verdicts[(i, attempt)] = ("solved" if i in report.get("resolved_ids", [])
-                                      else "tests_failed" if i in report.get("unresolved_ids", [])
-                                      else "grader_error")
-    return verdicts
+        predictions.write_bytes((json.dumps({
+            "instance_id": task_id, "model_name_or_path": "ouro", "model_patch": patch}) + "\n").encode("utf-8"))
+        report = check_tasks.run_grader("SWE-bench/SWE-bench_Verified", [task_id], str(predictions), grade_id, 1, 1800,
+                                        quiet=True)
+    if task_id in report.get("resolved_ids", []):
+        return "solved"
+    return "tests_failed" if task_id in report.get("unresolved_ids", []) else "grader_error"
 
 
 def summarize(rows, total_tasks):
@@ -270,6 +265,7 @@ def main():
     parser.add_argument("--budget", type=float, default=1.0, help="dollars for the whole run; 0 for no limit")
     parser.add_argument("--time-limit", type=int, default=900, help="seconds per attempt")
     parser.add_argument("--max-turns", type=int, help="model calls per try (default 40, or 60 for swebench)")
+    parser.add_argument("--variant", default="v000", help="prompt variant to run (a folder in variants/)")
     parser.add_argument("--fake", choices=("oracle", "idle", "second"))
     args = parser.parse_args()
     tries = 1 if args.set == "swebench" else 2
@@ -286,7 +282,13 @@ def main():
     if model.endswith(":free") and args.workers > 1:
         raise SystemExit("use --workers 1 with a free model, so attempts don't compete for its daily requests")
 
-    tasks = load_set(args.set, model)
+    from utils.prompts import load_prompts
+    try:
+        load_prompts(args.variant)
+    except ValueError as e:
+        raise SystemExit(str(e))
+
+    tasks = [{**t, "variant": args.variant} for t in load_set(args.set, model)]
     unknown = set(args.only) - {t["id"] for t in tasks}
     if unknown:
         raise SystemExit(f"not in {args.set}: {', '.join(sorted(unknown))}")
@@ -297,7 +299,7 @@ def main():
     run_dir = RESULTS / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     commit = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True)
-    config = {"set": args.set, "model": model, "endpoint": "" if args.fake else Config.OPENAI_BASE_URL, "commit": commit.stdout.strip(), "repeat": args.repeat,
+    config = {"set": args.set, "variant": args.variant, "model": model, "endpoint": "" if args.fake else Config.OPENAI_BASE_URL, "commit": commit.stdout.strip(), "repeat": args.repeat,
               "cost_cap": args.cost_cap, "time_limit": args.time_limit, "max_turns": args.max_turns, "tries": tries,
               "context_limit": Config.MODEL_CONTEXT_LIMIT, "temperature": Config.TEMPERATURE,
               "provider_order": list(Config.PROVIDER_ORDER), "tasks": [t["id"] for t in tasks]}
@@ -305,7 +307,7 @@ def main():
     if config_file.exists():
         old = json.loads(config_file.read_text(encoding="utf-8"))
         changed = [k for k in config if k not in ("repeat", "commit") and old.get(k) != config[k]]
-        if docker_env.agent_changed(run_dir / "agent"):
+        if docker_env.agent_changed(run_dir / "agent", args.variant):
             changed.append("Ouro's code")
         if changed:
             raise SystemExit(f"run '{run_id}' used different settings ({', '.join(changed)}); pick a new --run-id")
@@ -314,7 +316,7 @@ def main():
     docker_env.ensure_image()
     docker_env.ensure_runtime()
     agent_src = run_dir / "agent"
-    docker_env.stage_agent(agent_src)
+    docker_env.stage_agent(agent_src, args.variant)
     if args.set == "swebench":
         import check_tasks
         check_tasks.pull_images(tasks)
@@ -328,8 +330,6 @@ def main():
         fake_dir.mkdir(exist_ok=True)
         for t, n in todo:
             (fake_dir / f"{t['id']}.{n}.json").write_text(json.dumps(fake_replies(t, args.fake)), encoding="utf-8")
-
-    waiting = []    # SWE-bench attempts, graded together at the end
 
     def attempt_one(task, n, proxy):
         if suite.stop:
@@ -357,19 +357,22 @@ def main():
                "patch_lines": result["patch_lines"], "hosts": " ".join(usage.get("hosts", [])),
                "error": (usage.get("last_error") or result.get("error") or "")[:500]}
         capped = usage.get("capped", False)
-        if task["kind"] == "swebench" and result["status"] != "crashed":
-            row["outcome"] = "waiting"
-            waiting.append((row, result["status"], capped))
-            print(f"  ran     {task['id']} #{n}  ${row['cost']:.4f}  {seconds:.0f}s")
-            return
+        if result["status"] == "timeout" and usage.get("slowest", 0) > BUSY_SECONDS:
+            result["status"] = "error"      # time ran out while waiting for the provider, not because of Ouro
+            row["error"] = row["error"] or "ran out of time while the provider was busy"
         graded = "crashed"
         if result["status"] != "crashed":
             try:
-                _, graded = grade_local(task, out)
+                if task["kind"] == "swebench":
+                    graded = grade_swebench(task["id"], out, run_id, n)
+                else:
+                    _, graded = grade_local(task, out)
             except Exception as e:
                 graded, row["error"] = "grader_error", str(e)[:500]
         row["outcome"] = classify(result["status"], capped, result["patch_lines"] > 0, graded)
         row["solved"] = row["outcome"] == "solved"
+        if tries == 1:
+            row["solved_first"] = row["solved"]
         suite.add(row)
         tried = " (first try)" if row["solved_first"] else ""
         print(f"  {'SOLVED' if row['solved'] else 'failed'}  {task['id']} #{n}  {row['outcome']}{tried}"
@@ -382,15 +385,6 @@ def main():
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
                 for f in [pool.submit(attempt_one, t, n, proxy) for t, n in todo]:
                     f.result()
-    if waiting:
-        print(f"grading {len(waiting)} SWE-bench patches...")
-        verdicts = grade_swebench([w[0] for w in waiting], run_dir, run_id, args.workers)
-        for row, status, capped in waiting:
-            row["outcome"] = classify(status, capped, row["patch_lines"] > 0, verdicts[(row["task"], row["attempt"])])
-            row["solved"] = row["outcome"] == "solved"
-            suite.add(row)
-            print(f"  {'SOLVED' if row['solved'] else 'failed'}  {row['task']} #{row['attempt']}  {row['outcome']}")
-
     summary = suite.save(len(tasks))
     print_summary(summary)
     if suite.stop:

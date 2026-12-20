@@ -109,18 +109,38 @@ def test_proxy_retries_only_what_can_recover(status, data, expected):
     assert proxy.retryable(status, data) is expected
 
 
-def test_proxy_gives_up_after_its_retries(monkeypatch):
+@pytest.fixture
+def clock(monkeypatch):
+    """Time that only moves when the proxy sleeps."""
+    now = [1000.0]
+    monkeypatch.setattr(proxy, "time", SimpleNamespace(
+        time=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    monkeypatch.setattr(proxy, "pause_until", 0.0)
+    monkeypatch.setattr(proxy, "last_request", 0.0)
+    return now
+
+
+def test_proxy_gives_up_after_its_retries(monkeypatch, clock):
     calls = []
     monkeypatch.setattr(proxy, "forward", lambda body: calls.append(1) or (503, {}))
-    monkeypatch.setattr(proxy.time, "sleep", lambda s: None)
     assert proxy.call_model({})[0] == 503
-    assert len(calls) == 3
+    assert len(calls) == len(proxy.RETRY_WAITS) + 1
 
 
-def test_proxy_treats_an_empty_reply_as_a_failure(monkeypatch):
+def test_too_many_requests_waits_longer_and_pauses_everyone(monkeypatch, clock):
+    replies = iter([(429, {}), (429, {}), (200, {"choices": [{}]}), (200, {"choices": [{}]})])
+    sent = []
+    monkeypatch.setattr(proxy, "forward", lambda body: sent.append(clock[0]) or next(replies))
+    assert proxy.call_model({})[0] == 200
+    assert [sent[1] - sent[0], sent[2] - sent[1]] == pytest.approx(proxy.BUSY_WAITS[:2])
+    proxy.pause_until = clock[0] + 50       # another attempt was told to slow down
+    proxy.call_model({})
+    assert sent[3] - sent[2] == pytest.approx(50)
+
+
+def test_proxy_treats_an_empty_reply_as_a_failure(monkeypatch, clock):
     replies = iter([(200, {"error": {"message": "overloaded"}}), (200, {"choices": [{}]})])
     monkeypatch.setattr(proxy, "forward", lambda body: next(replies))
-    monkeypatch.setattr(proxy.time, "sleep", lambda s: None)
     assert proxy.call_model({}) == (200, {"choices": [{}]})
 
 
@@ -143,7 +163,7 @@ def test_a_run_notices_when_ouros_code_changed(tmp_path):
     assert not docker_env.agent_changed(staged)         # a new run
     docker_env.stage_agent(staged)
     assert not docker_env.agent_changed(staged)
-    prompts = staged / "utils" / "prompts.py"
+    prompts = staged / "variants" / "v000" / "prompts.json"
     prompts.write_bytes(prompts.read_bytes().replace(b"\r\n", b"\n"))
     assert not docker_env.agent_changed(staged)         # line endings don't matter
     prompts.write_text("changed", encoding="utf-8")

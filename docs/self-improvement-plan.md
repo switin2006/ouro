@@ -1,5 +1,7 @@
 # Self-Improving Ouro: Project Plan
 
+> **Status:** phases 0–2 are built: the agent fixes, the task sets and the benchmark runner. Phases 3–7, including the self-improvement loop itself, are a design that has not been built.
+
 Ouro is a terminal coding agent. This project has two goals:
 
 1. **Measure how capable it is**: how often it correctly fixes real GitHub issues, and how efficiently (cost, tokens, turns, time).
@@ -188,9 +190,9 @@ Ouro/
 
 ## Phase 3: Make prompts editable as data (1 day)
 
-- [ ] Move the persona prompts into `variants/<id>/prompts.json`.
-- [ ] `OURO_VARIANT=<id>` picks which one runs, with `v000` as the baseline.
-- [ ] Check that the file is valid JSON, has the required keys, and is under a size limit.
+- [x] Move the persona prompts into `variants/<id>/prompts.json`.
+- [x] `OURO_VARIANT=<id>` picks which one runs, with `v000` as the baseline.
+- [x] Check that the file is valid JSON, has the required keys, and is under a size limit.
 
 **Done when:** the baseline variant scores the same as in Phase 2.
 

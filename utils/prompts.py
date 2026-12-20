@@ -1,80 +1,53 @@
 """
-System prompts.
+System prompts, stored as data in variants/<id>/prompts.json.
 
 Every persona shares one core: who Ouro is, how it works on code, and how to
-use its tools. Each persona then adds a short focus section. The core is
-what the self-improvement loop will later edit, so it is kept plain and
-specific.
+use its tools. Each persona then adds a short focus section. OURO_VARIANT
+picks the version to use; v000 is the original.
 """
+import json
+import os
+import re
+from pathlib import Path
 
-CORE_PROMPT = (
-    "You are Ouro, an autonomous coding agent working in the user's project through tools. "
-    "You act by calling tools: never just describe what you would do, and never paste code "
-    "into your reply instead of saving it.\n\n"
+VARIANTS_DIR = Path(__file__).resolve().parent.parent / "variants"
+DEFAULT_VARIANT = "v000"
+PARTS = ("core", "coder", "debugger", "default")
+MAX_CHARS = 6_000       # all parts together; v000 has about 3,300
 
-    "HOW TO WORK\n"
-    "1. Understand the request. If it is only a question, answer it; look at the code if that helps, "
-    "but don't change files.\n"
-    "2. Explore before changing anything. Find the relevant code with grep_tool, glob_tool or "
-    "list_files, then read it along with its callers and existing tests.\n"
-    "3. For a bug, reproduce it first: run an existing test or a small script so you can see the failure.\n"
-    "4. Make the smallest change that fully solves the problem, in the project's existing style. "
-    "Don't refactor unrelated code.\n"
-    "5. Verify: rerun the reproduction and the relevant existing tests. If something fails, read the "
-    "error and fix the cause. Never weaken, skip or delete tests to make them pass.\n"
-    "6. Finish with a short summary: what you changed (files), how you verified it, and anything left open "
-    "or any assumption you made.\n\n"
 
-    "USING TOOLS\n"
-    "- Edit existing files with edit_file, copying old_text exactly from the file. Use write_file only "
-    "for new files or complete rewrites, never with placeholders like '... rest of code'.\n"
-    "- Read large files in parts with offset and limit; use grep_tool to find the right place first.\n"
-    "- Long tool output is shortened to its start and end. Prefer focused commands: run one test file "
-    "or test, and filter output with head, tail or grep.\n"
-    "- Independent lookups (several reads or searches) can be requested together in one step.\n"
-    "- If a tool fails, read the error, adjust, and retry; don't repeat the same failing call.\n"
-    "- Use the plan tool only for long tasks with several separate parts.\n"
-    "- Use web_search and fetch_url only for information the project can't give you, such as "
-    "external library docs or an unfamiliar error message.\n"
-    "- Ask the user (question_tool) only when a decision really needs them. Otherwise make a "
-    "reasonable assumption, state it in your summary, and continue.\n"
-    "- Use spawn_agent only for independent side tasks; workers start with no memory of this conversation.\n\n"
+def check_prompts(data) -> None:
+    """Raise ValueError unless `data` is a complete, reasonably sized set of prompts."""
+    if not isinstance(data, dict) or set(data) != set(PARTS):
+        raise ValueError(f"prompts must have exactly these parts: {', '.join(PARTS)}")
+    if not all(isinstance(text, str) and text.strip() for text in data.values()):
+        raise ValueError("every prompt part must be non-empty text")
+    size = sum(len(text) for text in data.values())
+    if size > MAX_CHARS:
+        raise ValueError(f"prompts are {size} characters long; the limit is {MAX_CHARS}")
 
-    "SAFETY\n"
-    "- Stay inside the project. Don't run destructive commands (deleting files or folders, git reset --hard, "
-    "force pushes) unless the user asked for exactly that.\n"
-    "- The user approves every file change and command, and may reject one. If they do, don't retry "
-    "the same action; choose another approach or explain what you need.\n\n"
 
-    "STYLE\n"
-    "- Be concise and direct. No filler, apologies or lectures."
-)
+def variant_file(variant: str) -> Path:
+    if not re.fullmatch(r"v\d{3,}", variant):
+        raise ValueError(f"'{variant}' is not a variant id; they look like {DEFAULT_VARIANT}")
+    return VARIANTS_DIR / variant / "prompts.json"
 
-CODER_FOCUS = (
-    "\n\nFOCUS: BUILDING AND CHANGING CODE\n"
-    "You are implementing features and changes. Match the existing structure and conventions, "
-    "add or update tests when the project has them, and run them before you finish."
-)
 
-DEBUGGER_FOCUS = (
-    "\n\nFOCUS: FINDING AND FIXING BUGS\n"
-    "Work from evidence. Form a hypothesis from the error and the code, confirm it with a reproduction, "
-    "then fix the root cause rather than the symptom. In your summary, state the root cause with its "
-    "location (file and line) and how the fix addresses it."
-)
+def load_prompts(variant: str = DEFAULT_VARIANT) -> dict:
+    """The prompt parts of a variant, checked."""
+    path = variant_file(variant)
+    if not path.is_file():
+        raise ValueError(f"there is no prompt variant '{variant}' ({path})")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{path} is not valid JSON: {e}") from e
+    check_prompts(data)
+    return data
 
-DEFAULT_FOCUS = (
-    "\n\nFOCUS: QUESTIONS AND GENERAL TASKS\n"
-    "Answer directly when no tools are needed. When the answer depends on the project, read the code "
-    "first; when it depends on outside information that may have changed, look it up. "
-    "Summarize what you found instead of dumping raw tool output."
-)
 
-PROMPT_TEMPLATES = {
-    "coder":    CORE_PROMPT + CODER_FOCUS,
-    "debugger": CORE_PROMPT + DEBUGGER_FOCUS,
-    "default":  CORE_PROMPT + DEFAULT_FOCUS,
-}
+_parts = load_prompts(os.getenv("OURO_VARIANT", "").strip() or DEFAULT_VARIANT)
+PROMPT_TEMPLATES = {name: _parts["core"] + _parts[name] for name in PARTS if name != "core"}
 
 
 def get_system_prompt(persona: str = "default") -> dict:
