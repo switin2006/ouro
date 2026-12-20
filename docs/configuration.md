@@ -12,6 +12,7 @@ Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 | `OPENAI_BASE_URL` / `OPENAI_API_KEY` | — | A custom OpenAI-compatible endpoint, used only when no NVIDIA or OpenRouter key is set |
 | `MODEL_ID` | — | Model for the custom endpoint |
 | `ROUTER_MODEL` | same as the main model | Persona classifier model |
+| `TAVILY_API_KEY` | — | Optional: search the whole web instead of Stack Overflow and Wikipedia |
 | `OURO_CONTEXT_LIMIT` | `64000` | The model's context window, in tokens |
 | `OURO_MAX_OUTPUT_TOKENS` | `8192` | Longest reply per model call |
 | `OURO_TEMPERATURE` | `0.1` | Sampling temperature |

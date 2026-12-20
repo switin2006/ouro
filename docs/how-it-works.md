@@ -62,7 +62,7 @@ By default every message is routed to a persona by a small classifier call, with
 | 🔧 | `edit_file` | Replace an exact piece of text and show the diff | ✅ |
 | ⚡ | `bash_tool` | Run a shell command | ✅ |
 | 🐍 | `code_exec` | Run a Python snippet | ✅ |
-| 🌐 | `web_search` | Instant answers from DuckDuckGo (limited coverage) | |
+| 🌐 | `web_search` | Searches Stack Overflow and Wikipedia, or the whole web with a free Tavily key | |
 | 🌍 | `fetch_url` | Fetch a page and extract its text | |
 | 🗺️ | `plan` | Create and track a step-by-step plan | |
 | ❓ | `question_tool` | Ask you a clarifying question | |
