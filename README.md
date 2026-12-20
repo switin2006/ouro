@@ -64,8 +64,22 @@ ouro
 | 🔧 **Makes small, exact edits** | Shows each change as a diff |
 | 🧪 **Checks its own work** | Reproduces the bug, then runs your tests |
 | ↩️ **Can take it back** | `/undo` restores your files, and never overwrites your own later edits |
+| 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
+| 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`" |
+| 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project |
 | ⚡ **Works in parallel** | Runs several tools at once and can hand side tasks to worker agents |
 | 📜 **Hides nothing** | `ouro-logs` shows every message, tool call and output, even live |
+
+### In scripts
+
+`-p` does one task and quits. Only the answer goes to standard output, so you can use it in a pipe or a file:
+
+```bash
+ouro -p "Summarize what this project does" > summary.md
+ouro -p "Fix the failing tests" --yes
+```
+
+`--yes` lets Ouro change files and run commands without asking, so use it only on projects you trust.
 
 ## How it works
 
@@ -95,6 +109,8 @@ It has 13 tools: list, find, search, read, write and edit files; run commands an
 
 | | |
 |---|---|
+| `ouro --continue` | Go on with your last conversation in this folder |
+| `Ctrl+C` | Stop what Ouro is doing and keep the conversation |
 | `/undo` | Take back the file changes of the last request |
 | `/approvals` | See or reset what you always allow |
 | `/persona <name>` | Switch between `coder`, `debugger` and `default` |

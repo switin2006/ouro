@@ -23,6 +23,7 @@ Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 | `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
 | `OURO_VARIANT` | `v000` | Prompt version to use, a folder in `ouro/variants/` |
 | `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
+| `OURO_SESSION_DIR` | `sessions/` next to the `.env` file | Where conversations are saved for `--continue`; `off` saves nothing |
 
 Parallel tool calls (4) are set in code.
 
@@ -33,6 +34,9 @@ Parallel tool calls (4) are set in code.
 | `ouro` | Work on the current folder |
 | `ouro --workdir path/to/project` | Work on another folder |
 | `ouro --persona coder` | Always use one persona instead of choosing one per message |
+| `ouro --continue` (`-c`) | Go on with the last conversation in this folder |
+| `ouro -p "task"` | Do one task, print the answer and quit. Asks for approval if it runs in a terminal, otherwise refuses changes |
+| `ouro -p "task" --yes` | The same, but allows every file change and command. Only for projects you trust |
 | `ouro-logs` | List recent sessions; `ouro-logs latest --follow` watches the current one |
 
 ## Commands
@@ -43,10 +47,13 @@ Parallel tool calls (4) are set in code.
 | `/tools` | List loaded tools |
 | `/undo` | Take back the file changes of the last request |
 | `/approvals` | Show what you always allow; `/approvals clear` resets it |
-| `/clear` | Clear the conversation |
+| `/clear` | Clear the conversation, including the saved copy |
 | `/persona <name>` | Switch to `coder`, `debugger` or `default` |
 | `/cwd` | Show the working folder |
+| `Ctrl+C` | Stop the current request and keep the conversation |
 | `exit` / `quit` | Quit |
+
+Exit codes of `ouro -p`: `0` done, `1` failed or not allowed to make a change, `130` stopped with Ctrl+C.
 
 ## Troubleshooting
 

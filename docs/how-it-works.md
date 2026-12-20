@@ -17,6 +17,11 @@ flowchart TD
 - **Step limit:** the main agent gets 60 model calls per request and workers 30 (both configurable). At the limit, Ouro asks the model for a summary of what it did and what is left, instead of stopping silently.
 - **Readable tool output:** tools return JSON for the terminal display, but the model gets plain text. Output longer than 12,000 characters keeps its start and end, with a note on what was cut.
 - **Memory:** your latest request is always kept, and a tool call is never separated from its result. When the window fills up, older steps are shortened first (their output becomes a one-line note), and only then dropped.
+- **Live replies:** the CLI streams the model's reply. If the connection drops half-way, Ouro discards the partial text and asks again.
+- **Stopping:** Ctrl+C ends the request, including running commands, everything they started, and workers. Unfinished tool calls are marked as stopped, so the conversation stays valid and you can go on.
+- **Commands:** they get no keyboard input, so one that asks a question fails instead of waiting forever. When the time limit is reached, the command and everything it started are ended.
+- **Project notes:** if the project has an `AGENTS.md`, its first 8,000 characters are added to the prompt of every request, for workers too. Your own request comes first. The notes can't skip approvals.
+- **Saved conversations:** after each request the conversation is saved in `sessions/`, next to your `.env` file, one per project. `ouro --continue` loads it; `/clear` deletes it. `/undo` and "always allow" don't carry over. Set `OURO_SESSION_DIR=off` to save nothing.
 - **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
 - **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
 
@@ -35,7 +40,7 @@ flowchart LR
 
 - Workers run the **same loop** as the main agent, with fresh memory and only the `context` the main agent passes them.
 - Workers have every tool except `spawn_agent`, so they **can't spawn more workers**.
-- Up to 4 tool calls, including workers, run **in parallel**.
+- Up to 4 tool calls, including workers, run **in parallel**. When one of them needs your approval, they run one after another.
 - A worker's tool calls go through the **same approval check** as the main agent's.
 
 ## Personas
@@ -75,12 +80,12 @@ Tools are loaded automatically: drop a function decorated with `@tool` into `our
 ```
 ouro/                   The agent, installable with pip
 ├── cli.py              Terminal UI, commands and approval prompt
-├── session.py          /undo and "always allow"
+├── session.py          /undo, "always allow" and saved conversations
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py), workers and persona router
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
 ├── tools/              The 13 tools, one file each
-├── utils/              Settings, memory, prompts, run logs, path sandbox
+├── utils/              Settings, memory, prompts, run logs, path sandbox, stopping
 ├── variants/           Prompt versions as JSON; v000 is the original
 └── viewlog.py          ouro-logs: shows run logs
 eval/                   Benchmark: tasks, isolated runner and grading
