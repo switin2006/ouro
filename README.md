@@ -7,6 +7,7 @@
 **A coding agent that proves its bug fixes. Use it in your terminal, or label a GitHub issue and get a pull request.**
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/ouro/tests.yml?branch=main&style=flat-square&label=tests&color=E8891C)](https://github.com/switin2006/ouro/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/ouro-cli?style=flat-square&color=E8891C)](https://pypi.org/project/ouro-cli/)
 [![Python](https://img.shields.io/badge/python-3.10%2B-E8891C?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/runs_on-Windows_%7C_Linux-E8891C?style=flat-square)](.github/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-MIT-E8891C?style=flat-square)](LICENSE)
@@ -41,10 +42,10 @@ Both need an API key. [NVIDIA](https://build.nvidia.com) has free ones; [OpenRou
 **1. Install it.** You need Python 3.10 or newer. The first time can take a minute or two.
 
 ```bash
-pip install https://github.com/switin2006/ouro/archive/refs/heads/main.zip
+pip install ouro-cli
 ```
 
-If your system doesn't allow that, use `pipx install` instead of `pip install`.
+If your system doesn't allow that, use `pipx install ouro-cli`. The package is called `ouro-cli`, the command is `ouro`.
 
 **2. Save your key**, with your own key in place of `nvapi-...`.
 
