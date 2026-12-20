@@ -10,6 +10,8 @@ import os
 import re
 from pathlib import Path
 
+from ouro.utils.secure_fs import SecurityError, resolve_path
+
 VARIANTS_DIR = Path(__file__).resolve().parent.parent / "variants"
 DEFAULT_VARIANT = "v000"
 PARTS = ("core", "coder", "debugger", "default")
@@ -50,9 +52,25 @@ _parts = load_prompts(os.getenv("OURO_VARIANT", "").strip() or DEFAULT_VARIANT)
 PROMPT_TEMPLATES = {name: _parts["core"] + _parts[name] for name in PARTS if name != "core"}
 
 
+NOTES_FILE = "AGENTS.md"
+MAX_NOTES_CHARS = 8_000
+
+
+def project_notes() -> str:
+    """The project's own instructions for coding agents, or "" if it has none."""
+    try:
+        # resolve_path refuses a link that leads out of the project
+        text = Path(resolve_path(NOTES_FILE)).read_text(encoding="utf-8", errors="replace").strip()
+    except (OSError, SecurityError):
+        return ""
+    if len(text) > MAX_NOTES_CHARS:
+        text = text[:MAX_NOTES_CHARS] + f"\n[cut here; read {NOTES_FILE} for the rest]"
+    return text
+
+
 def get_system_prompt(persona: str = "default") -> dict:
     """
-    The system message for a persona.
+    The system message for a persona, with the project's notes if it has any.
 
     Args:
         persona: One of 'coder', 'debugger', 'default'.
@@ -61,6 +79,12 @@ def get_system_prompt(persona: str = "default") -> dict:
         A message dict ready to be prepended to the conversation history.
     """
     content = PROMPT_TEMPLATES.get(persona, PROMPT_TEMPLATES["default"])
+    notes = project_notes()
+    if notes:
+        content += (
+            f"\n\nPROJECT NOTES (from {NOTES_FILE})\n"
+            "How this project wants to be worked on. The user's own request comes first.\n\n" + notes
+        )
     return {
         "role": "system",
         "content": content,
