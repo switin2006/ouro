@@ -1,11 +1,11 @@
 """
 See what Ouro did: its messages, every tool call and what each one returned.
 
-    python viewlog.py                    list recent runs, newest first
-    python viewlog.py 1                  show number 1 from that list
-    python viewlog.py latest --follow    watch the newest run live (Ctrl+C to stop)
-    python viewlog.py trial-nemotron     show a benchmark run by name
-    python viewlog.py wordy              show attempts at one task
+    ouro-logs                    list recent runs, newest first
+    ouro-logs 1                  show number 1 from that list
+    ouro-logs latest --follow    watch the newest run live (Ctrl+C to stop)
+    ouro-logs baseline-v0-120b   show a benchmark run by name
+    ouro-logs wordy              show attempts at one task
 
 Options:
     --full      don't shorten long code and output
@@ -115,7 +115,7 @@ def print_list(logs, limit=20):
                       Text(log["run"]), Text(what), str(steps),
                       Text(result, style="green" if result == "solved" else "yellow"))
     console.print(table)
-    console.print("[dim]Show one: python viewlog.py 1     Watch live: python viewlog.py latest --follow[/dim]")
+    console.print("[dim]Show one: ouro-logs 1     Watch live: ouro-logs latest --follow[/dim]")
 
 
 def show_call(call, full):
@@ -227,7 +227,7 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog="ouro-logs", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("what", nargs="?", help="a number from the list, 'latest', a run name or a task name")
     parser.add_argument("--follow", "-f", action="store_true", help="keep showing new steps as they happen")
     parser.add_argument("--full", action="store_true", help="don't shorten long code and output")
@@ -244,7 +244,7 @@ def main():
         return 0
     chosen = select(logs, args.what)
     if not chosen:
-        console.print(Text(f"Nothing matches '{args.what}'. Run python viewlog.py to see the list."))
+        console.print(Text(f"Nothing matches '{args.what}'. Run ouro-logs to see the list."))
         return 1
     if args.follow:
         chosen = chosen[:1]

@@ -57,9 +57,9 @@ def ensure_runtime():
     script = (
         "set -e; export UV_PYTHON_INSTALL_DIR=/rt/python UV_CACHE_DIR=/tmp/uv UV_LINK_MODE=copy; "
         "uv venv -q --managed-python --python 3.12 /rt/venv; "
-        "uv pip install -q --python /rt/venv/bin/python -r /req.txt; touch /rt/ready"
+        "uv pip install -q --python /rt/venv/bin/python -r /pyproject.toml; touch /rt/ready"
     )
-    docker("run", "--rm", "-v", f"{RUNTIME}:/rt", "-v", f"{(ROOT / 'requirements.txt').as_posix()}:/req.txt:ro",
+    docker("run", "--rm", "-v", f"{RUNTIME}:/rt", "-v", f"{(ROOT / 'pyproject.toml').as_posix()}:/pyproject.toml:ro",
            IMAGE, "bash", "-c", script)
 
 

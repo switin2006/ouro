@@ -31,9 +31,9 @@ By default a try may make 40 model calls (60 for SWE-bench), and an attempt may 
 ## Watching what Ouro does
 
 ```bash
-python viewlog.py                             # list recent runs
-python viewlog.py latest --follow             # watch the current attempt live
-python viewlog.py wordy --patch --tests       # one task: steps, changes and hidden test output
+ouro-logs                             # list recent runs
+ouro-logs latest --follow             # watch the current attempt live
+ouro-logs wordy --patch --tests       # one task: steps, changes and hidden test output
 ```
 
 ## How an attempt works

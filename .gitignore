@@ -1,54 +1,29 @@
-# ── Python ────────────────────────────────────────────────────────
+# Python
 __pycache__/
 *.py[cod]
-*.pyo
-*.pyd
-.Python
 *.egg-info/
-dist/
+.pytest_cache/
 build/
-.eggs/
-
-# ── Environment ───────────────────────────────────────────────────
-.env
-.env.local
-.env.*.local
-venv/
-env/
+dist/
 .venv/
 .venv-eval/
+venv/
 
-# ── Agent Runtime Data (do NOT commit — user-specific state) ──────
-memory_store.json
-todo_list.json
-agent_notebook.json
-active_plan.json
+# Secrets and settings
+.env
+.env.*
+!.env.example
 
+# What Ouro writes when run from this folder
+runs/
+plans/
 
-# ── Node ──────────────────────────────────────────────────────────
-.grunt
-node_modules/
-_book
+# Benchmark: downloaded tasks, grader files and raw results
+eval/polyglot/tasks/
+eval/swebench/.grader/
+results/
 
-# ── eBook build output ────────────────────────────────────────────
-*.epub
-*.mobi
-*.pdf
-
-# ── IDE ───────────────────────────────────────────────────────────
+# Editors
 .vscode/
 .idea/
 *.swp
-*.swo
-
-# ── Ouro run logs ─────────────────────────────────────────────────
-runs/
-
-# ── SWE-bench grader working files ────────────────────────────────
-eval/swebench/.grader/
-
-# ── Polyglot tasks (downloaded by eval/polyglot/fetch_tasks.py) ────
-eval/polyglot/tasks/
-
-# ── Evaluation results (run logs, patches, reports) ───────────────
-results/

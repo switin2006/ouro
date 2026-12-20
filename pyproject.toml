@@ -29,3 +29,6 @@ include = ["ouro*"]
 
 [tool.setuptools.package-data]
 ouro = ["variants/*/prompts.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
