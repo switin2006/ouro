@@ -4,20 +4,20 @@
 
 # Ouro
 
-**A coding agent that lives in your terminal. It reads your code, fixes the bug and proves it.**
+**A coding agent that proves its bug fixes. Use it in your terminal, or label a GitHub issue and get a pull request.**
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/ouro/tests.yml?branch=main&style=flat-square&label=tests&color=E8891C)](https://github.com/switin2006/ouro/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-E8891C?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/runs_on-Windows_%7C_Linux-E8891C?style=flat-square)](.github/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-MIT-E8891C?style=flat-square)](LICENSE)
 
-[Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Safety](#safety) · [Docs](#docs)
+[In your terminal](#use-it-in-your-terminal) · [On GitHub](#use-it-on-github) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Safety](#safety) · [Docs](#docs)
 
 </div>
 
 ---
 
-Tell Ouro what you need, in plain words. It finds the right place in your code, makes the change, runs your tests and explains what it did. You decide what it may change, and it works with a free model.
+AI tools often say "fixed" when nothing is fixed. Ouro shows you: a test that fails because of the bug, then the fix, then the same test passing. It's free and open source, and it works with a free model.
 
 <div align="center">
 <img src="assets/demo.gif" alt="A terminal recording: the user reports that December invoices crash. Ouro writes a test that fails, fixes the date calculation after approval, and shows the same test passing under the heading Proven" width="820">
@@ -25,36 +25,101 @@ Tell Ouro what you need, in plain words. It finds the right place in your code, 
 <sub>A real session with a free model. It took 38 seconds; waiting times are shortened.</sub>
 </div>
 
-## Quick start
+## Two ways to use it
 
-**1. Install** (Python 3.10 or newer)
+| | In your terminal | On GitHub |
+|---|---|---|
+| **You** | Describe the problem in plain words | Add the label `ouro` to an issue |
+| **Ouro** | Asks before each change and shows you the proof | Opens a pull request with the fix and the proof |
+| **Good for** | Working on your own code | Clearing small bugs out of your issue list |
+| **Languages** | Any, with the tools installed on your computer | Python by default, others with a [container image](docs/github-helper.md#set-it-up) |
+
+Both need an API key. [NVIDIA](https://build.nvidia.com) has free ones; [OpenRouter](https://openrouter.ai/keys) works too.
+
+## Use it in your terminal
+
+**1. Install it.** You need Python 3.10 or newer. The first time can take a minute or two.
 
 ```bash
-pip install git+https://github.com/switin2006/ouro.git
+pip install https://github.com/switin2006/ouro/archive/refs/heads/main.zip
 ```
 
-**2. Add an API key.** Get a free one from [NVIDIA](https://build.nvidia.com) and put it in a file named `.env` in the `.ouro` folder of your home directory:
+If your system doesn't allow that, use `pipx install` instead of `pip install`.
 
-```dotenv
-NVIDIA_API_KEY="nvapi-..."
+**2. Save your key**, with your own key in place of `nvapi-...`.
+
+Windows (PowerShell):
+
+```powershell
+mkdir ~/.ouro -Force; Add-Content ~/.ouro/.env 'NVIDIA_API_KEY=nvapi-...'
 ```
 
-If the key is missing, Ouro tells you exactly where the file belongs. It also works with [OpenRouter](https://openrouter.ai/keys) and any OpenAI-compatible server: see [Configuration](docs/configuration.md).
+Linux and macOS:
 
-**3. Go to your project and start it**
+```bash
+mkdir -p ~/.ouro && echo 'NVIDIA_API_KEY=nvapi-...' >> ~/.ouro/.env
+```
+
+**3. Start it in your project** and tell it what's wrong.
 
 ```bash
 cd my-project
 ouro
 ```
 
-## What you can ask
+Ouro asks before it changes a file or runs a command: `y` allows it, Enter refuses, and `/undo` takes file changes back. Other models and settings are in [Configuration](docs/configuration.md).
 
+### What you can ask
+
+- *"Bug: invoices sent in December crash."*
 - *"The tests in test_cart.py fail. Find out why and fix it."*
 - *"Add a --verbose flag to the command line tool, with a test."*
 - *"How does the login work in this project?"*
 - *"Rename get_data to load_orders everywhere and make sure nothing breaks."*
 - *"Write a script that turns this CSV into a summary by month."*
+
+### In scripts
+
+`-p` does one task and quits. Only the answer goes to standard output, so you can use it in a pipe or a file:
+
+```bash
+ouro -p "Summarize what this project does" > summary.md
+ouro -p "Fix the failing tests" --yes
+```
+
+`--yes` lets Ouro change files and run commands without asking, so use it only on projects you trust.
+
+## Use it on GitHub
+
+**1.** In your repository, add your key under *Settings → Secrets and variables → Actions* as `NVIDIA_API_KEY`.
+
+**2.** Under *Settings → Actions → General*, tick *Allow GitHub Actions to create and approve pull requests*.
+
+**3.** Create a label named `ouro`.
+
+**4.** Add this file as `.github/workflows/ouro.yml`, with the commands that install your project and its test tools:
+
+```yaml
+name: ouro
+on:
+  issues:
+    types: [labeled]
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+jobs:
+  ouro:
+    uses: switin2006/ouro/.github/workflows/fix-issue.yml@main
+    with:
+      setup: pip install -r requirements.txt pytest
+    secrets:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+```
+
+Now add the label to an issue. After a few minutes there is a pull request, or a comment that says why not. **See a real one:** [issue](https://github.com/switin2006/ouro-demo/issues/2) → [pull request](https://github.com/switin2006/ouro-demo/pull/5).
+
+**Is that safe?** Anyone can write an issue, so the part that runs the model can't change your repository, and has no internet and no access to your key. A separate part checks the change and opens the pull request, and never runs the model's code. Only people with write access can start it, and nothing is merged without you. The issue and the code Ouro reads are sent to the model provider, so don't use it on code that has to stay private. [All details](docs/github-helper.md)
 
 ## What it does
 
@@ -86,21 +151,6 @@ An AI can say "fixed" when it isn't. So when you report a bug, Ouro first shows 
 ```
 
 Ouro runs the test itself both times; the model can't just claim a result. If the test was changed in between, never really ran, or still fails, there is no proof, and Ouro says so. The test stays in your project, so the bug can't come back unnoticed. [What a proof does and doesn't show](docs/how-it-works.md#proving-bug-fixes)
-
-### On GitHub
-
-Label an issue `ouro`, and Ouro opens a pull request with the fix and its proof. The model works in a sealed container without internet or your API key, and a separate step that never runs its code checks the change before it is published. You review and merge. [Set it up for your repository](docs/github-helper.md) or look at the [demo repository](https://github.com/switin2006/ouro-demo).
-
-### In scripts
-
-`-p` does one task and quits. Only the answer goes to standard output, so you can use it in a pipe or a file:
-
-```bash
-ouro -p "Summarize what this project does" > summary.md
-ouro -p "Fix the failing tests" --yes
-```
-
-`--yes` lets Ouro change files and run commands without asking, so use it only on projects you trust.
 
 ## How it works
 
@@ -144,7 +194,8 @@ It has 14 tools: list, find, search, read, write and edit files; run commands an
 - **You approve everything that matters.** File changes, commands and code ask first. Enter means no.
 - **"Always allow" stays narrow.** For a command it covers that exact command and nothing else, until you close Ouro.
 - **File tools stay in your project** and can't read `.env`, `.git` or other hidden files.
-- **Approved commands are not sandboxed.** They can do anything your account can, so read them first.
+- **Approved commands are not sandboxed** in the terminal. They can do anything your account can, so read them first.
+- **Your code goes to the model provider.** Ouro sends the files it reads to the provider you chose, so check that you're allowed to share them.
 
 ## Does it work?
 
@@ -172,6 +223,8 @@ pytest
 ```
 
 The tests use a fake model, so they need no API key or network. In a copy like this, the `.env` file goes in the repository folder.
+
+Found a bug or have an idea? [Open an issue](https://github.com/switin2006/ouro/issues).
 
 ## The name
 
