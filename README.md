@@ -20,9 +20,9 @@
 Tell Ouro what you need, in plain words. It finds the right place in your code, makes the change, runs your tests and explains what it did. You decide what it may change, and it works with a free model.
 
 <div align="center">
-<img src="assets/session.png" alt="Ouro in the terminal: it reads the files, runs the failing tests, shows the fix as a diff after approval, reruns the tests and explains the two bugs" width="720">
+<img src="assets/demo.gif" alt="A terminal recording: the user reports that December invoices crash. Ouro writes a test that fails, fixes the date calculation after approval, and shows the same test passing under the heading Proven" width="820">
 
-<sub>A real session: two bugs found and fixed in 26 seconds with a free model.</sub>
+<sub>A real session with a free model. It took 38 seconds; waiting times are shortened.</sub>
 </div>
 
 ## Quick start
@@ -89,7 +89,7 @@ Ouro runs the test itself both times; the model can't just claim a result. If th
 
 ### On GitHub
 
-Label an issue `ouro`, and Ouro opens a pull request with the fix and its proof. The model works in a sealed container without internet or your API key, and a separate step that never runs its code checks the change before it is published. You review and merge. [Set it up for your repository](docs/github-helper.md)
+Label an issue `ouro`, and Ouro opens a pull request with the fix and its proof. The model works in a sealed container without internet or your API key, and a separate step that never runs its code checks the change before it is published. You review and merge. [Set it up for your repository](docs/github-helper.md) or look at the [demo repository](https://github.com/switin2006/ouro-demo).
 
 ### In scripts
 
