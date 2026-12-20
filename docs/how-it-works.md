@@ -108,6 +108,7 @@ ouro/                   The agent, installable with pip
 ├── utils/              Settings, memory, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompt versions as JSON; v000 is the original
 └── viewlog.py          ouro-logs: shows run logs
+helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request
 eval/                   Benchmark: tasks, isolated runner and grading
 tests/                  Test suite, run on GitHub for Windows and Linux
 docs/                   These pages and the raw benchmark results

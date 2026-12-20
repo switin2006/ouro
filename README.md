@@ -87,6 +87,10 @@ An AI can say "fixed" when it isn't. So when you report a bug, Ouro first shows 
 
 Ouro runs the test itself both times; the model can't just claim a result. If the test was changed in between, never really ran, or still fails, there is no proof, and Ouro says so. The test stays in your project, so the bug can't come back unnoticed. [What a proof does and doesn't show](docs/how-it-works.md#proving-bug-fixes)
 
+### On GitHub
+
+Label an issue `ouro`, and Ouro opens a pull request with the fix and its proof. The model works in a sealed container without internet or your API key, and a separate step that never runs its code checks the change before it is published. You review and merge. [Set it up for your repository](docs/github-helper.md)
+
 ### In scripts
 
 `-p` does one task and quits. Only the answer goes to standard output, so you can use it in a pipe or a file:
@@ -152,6 +156,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 |---|---|
 | [How it works](docs/how-it-works.md) | The agent loop, memory, workers, personas, tools and code structure |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |
+| [GitHub helper](docs/github-helper.md) | From a labeled issue to a pull request: setup, safety and limits |
 | [Benchmark results](docs/results/README.md) | Scores, limits and raw data |
 | [Running the benchmark](eval/README.md) | Isolation, grading and how to repeat it |
 
