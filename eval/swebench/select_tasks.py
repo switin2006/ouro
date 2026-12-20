@@ -1,5 +1,5 @@
 """
-Choose the SWE-bench held-out tasks and write them to heldout_mini.json.
+Choose the SWE-bench tasks and write them to heldout_mini.json.
 Deterministic: the same seed and datasets always give the same list.
 
 The set is 8 tasks from SWE-bench Verified Mini, all from Django 3.1.
@@ -7,9 +7,6 @@ Each SWE-bench task needs a Docker image, and tasks from the same project
 version share most of it: about 2.2 GB of base system and 1.9 GB of Python
 environment, then about 0.15 GB per task. Keeping to one project version
 keeps the whole set to about 8 GB of disk (measured).
-
-The loop only uses the Polyglot development tasks, never SWE-bench;
-these tasks only measure the agent before and after.
 
 Tasks listed in excluded.json are left out, with the reason recorded there.
 

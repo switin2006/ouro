@@ -2,8 +2,7 @@
 Run logs: one JSONL file per agent session.
 
 Each line is one event (a model call, a tool call, an answer...) with a
-timestamp. These files are how you find out why a run failed, what it cost,
-and later what the self-improvement loop learns from.
+timestamp. These files are how you find out why a run failed and what it cost.
 """
 import json
 import os

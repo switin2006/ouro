@@ -5,9 +5,9 @@
 | Set | Tasks | Graded by |
 |---|---|---|
 | `smoke` | 16 small tasks, for testing the runner only | hidden pytest tests |
-| `polyglot-dev` | 14 Aider Polyglot exercises the improvement loop may use | hidden pytest tests |
-| `polyglot-heldout` | 20 Polyglot exercises kept for the final score | hidden pytest tests |
-| `swebench` | 8 real Django issues kept for the final score | the official SWE-bench grader |
+| `polyglot-dev` | 14 Aider Polyglot exercises, used for the published score | hidden pytest tests |
+| `polyglot-heldout` | 20 more Polyglot exercises, not run yet | hidden pytest tests |
+| `swebench` | 8 real Django issues | the official SWE-bench grader |
 
 ## Running it
 

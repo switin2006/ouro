@@ -89,7 +89,6 @@ These are small sets, the Django bugs were run once, and in Polyglot a failed fi
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |
 | [Benchmark results](docs/results/README.md) | Scores, limits and raw data |
 | [Running the benchmark](eval/README.md) | Isolation, grading and how to repeat it |
-| [Self-improvement plan](docs/self-improvement-plan.md) | A design for Ouro improving its own prompts. Not built yet |
 
 ## Development
 

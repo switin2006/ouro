@@ -1,6 +1,6 @@
-# SWE-bench held-out tasks
+# SWE-bench tasks
 
-8 real GitHub issues from SWE-bench Verified Mini, all from Django 3.1, graded by the official SWE-bench grader. They measure Ouro before and after self-improvement on real-world code. The loop itself uses the Polyglot development tasks, never on these.
+8 real GitHub issues from SWE-bench Verified Mini, all from Django 3.1, graded by the official SWE-bench grader.
 
 Why only Django 3.1: each SWE-bench task needs a Docker image, and tasks from the same project version share most of it (about 2.2 GB of base system and 1.9 GB of Python environment, then about 0.15 GB per task). One version keeps the whole set to about 8 GB of disk (measured) instead of about 4 GB per task.
 
