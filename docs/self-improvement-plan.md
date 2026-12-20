@@ -119,7 +119,7 @@ Ouro/
 │   ├── reflect.py             # reads failed runs, proposes one edit
 │   ├── apply.py               # applies and validates the edit
 │   └── loop.py                # main loop with budget caps
-├── variants/v000/prompts.json
+├── ouro/variants/v000/prompts.json
 └── results/                   # CSVs, transcripts, patches, lineage, charts
 ```
 
@@ -190,7 +190,7 @@ Ouro/
 
 ## Phase 3: Make prompts editable as data (1 day)
 
-- [x] Move the persona prompts into `variants/<id>/prompts.json`.
+- [x] Move the persona prompts into `ouro/variants/<id>/prompts.json`.
 - [x] `OURO_VARIANT=<id>` picks which one runs, with `v000` as the baseline.
 - [x] Check that the file is valid JSON, has the required keys, and is under a size limit.
 
