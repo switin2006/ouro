@@ -25,6 +25,25 @@ flowchart TD
 - **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
 - **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
 
+## Proving bug fixes
+
+```mermaid
+flowchart LR
+    W[Write a test] --> B{Ouro runs it}
+    B -->|passes| W
+    B -->|fails| F[Fix the code]
+    F --> A{Ouro runs it again}
+    A -->|fails| F
+    A -->|passes, test unchanged| P([Proven])
+```
+
+- `prove_fix` runs the test before and after the fix and compares the test files. The result comes from these runs, not from the model.
+- **What isn't accepted:** a test that passes before the fix, a command that didn't run any test, commands with pipes (they hide whether a test failed), and a test that changed after it failed.
+- **When it applies:** with the `debugger` persona, which Ouro picks for bug reports, the first change to existing code is held back once until there is a failing test. Text, HTML and CSS files are never held back. If the bug can't be tested, the model sends the change again and says so. Other personas can use the tool as well.
+- **One approval covers both runs**, because the command is the same.
+- **What it shows:** this test failed and now passes. It doesn't show that the test covers the whole bug or that nothing else broke, so read the test, and run your full test suite. Files changed by shell commands aren't listed on the card.
+- Set `OURO_DISABLED_TOOLS=prove_fix` to turn it off. The published benchmark results were made before it existed, and the benchmark keeps it off.
+
 ## Workers
 
 ```mermaid
@@ -39,7 +58,7 @@ flowchart LR
 ```
 
 - Workers run the **same loop** as the main agent, with fresh memory and only the `context` the main agent passes them.
-- Workers have every tool except `spawn_agent`, so they **can't spawn more workers**.
+- Workers have every tool except `spawn_agent` and `prove_fix`, so they **can't spawn more workers**.
 - Up to 4 tool calls, including workers, run **in parallel**. When one of them needs your approval, they run one after another.
 - A worker's tool calls go through the **same approval check** as the main agent's.
 
@@ -67,6 +86,7 @@ By default every message is routed to a persona by a small classifier call, with
 | 🔧 | `edit_file` | Replace an exact piece of text and show the diff | ✅ |
 | ⚡ | `bash_tool` | Run a shell command | ✅ |
 | 🐍 | `code_exec` | Run a Python snippet | ✅ |
+| 🧪 | `prove_fix` | Run a test before and after a bug fix | ✅ |
 | 🌐 | `web_search` | Searches Stack Overflow and Wikipedia, or the whole web with a free Tavily key | |
 | 🌍 | `fetch_url` | Fetch a page and extract its text | |
 | 🗺️ | `plan` | Create and track a step-by-step plan | |
@@ -84,8 +104,8 @@ ouro/                   The agent, installable with pip
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py), workers and persona router
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
-├── tools/              The 13 tools, one file each
-├── utils/              Settings, memory, prompts, run logs, path sandbox, stopping
+├── tools/              The 14 tools, one file each
+├── utils/              Settings, memory, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompt versions as JSON; v000 is the original
 └── viewlog.py          ouro-logs: shows run logs
 eval/                   Benchmark: tasks, isolated runner and grading

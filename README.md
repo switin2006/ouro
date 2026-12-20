@@ -4,7 +4,7 @@
 
 # Ouro
 
-**A coding agent that lives in your terminal. It reads your code, makes the change and checks its own work.**
+**A coding agent that lives in your terminal. It reads your code, fixes the bug and proves it.**
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/ouro/tests.yml?branch=main&style=flat-square&label=tests&color=E8891C)](https://github.com/switin2006/ouro/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-E8891C?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
@@ -62,13 +62,30 @@ ouro
 |---|---|
 | 🔍 **Understands your project** | Searches and reads the code before changing anything |
 | 🔧 **Makes small, exact edits** | Shows each change as a diff |
-| 🧪 **Checks its own work** | Reproduces the bug, then runs your tests |
+| 🧪 **Proves its bug fixes** | The same test has to fail before the fix and pass after it |
 | ↩️ **Can take it back** | `/undo` restores your files, and never overwrites your own later edits |
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`" |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project |
 | ⚡ **Works in parallel** | Runs several tools at once and can hand side tasks to worker agents |
 | 📜 **Hides nothing** | `ouro-logs` shows every message, tool call and output, even live |
+
+### Proof, not promises
+
+An AI can say "fixed" when it isn't. So when you report a bug, Ouro first shows you a test that fails because of it, and only then changes the code:
+
+```
+╭──────────────────────────── 🧪 Proven ────────────────────────────╮
+│  ✗ before the fix  assert 4 == 10                                 │
+│  ✓ after the fix   1 passed in 0.12s                              │
+│                                                                   │
+│  Test     python -m pytest tests/test_cart.py                     │
+│  Changed  cart.py                                                 │
+│  The test itself stayed the same.                                 │
+╰───────────────────────────────────────────────────────────────────╯
+```
+
+Ouro runs the test itself both times; the model can't just claim a result. If the test was changed in between, never really ran, or still fails, there is no proof, and Ouro says so. The test stays in your project, so the bug can't come back unnoticed. [What a proof does and doesn't show](docs/how-it-works.md#proving-bug-fixes)
 
 ### In scripts
 
@@ -103,7 +120,7 @@ Ouro is written from scratch in Python, without an agent framework. The model de
 | **Free APIs get busy** | Waits and tries again, and stops with a clear message if that doesn't help |
 | **Agents can run forever** | Stops after 60 steps and reports what's done and what's left |
 
-It has 13 tools: list, find, search, read, write and edit files; run commands and Python; search the web and fetch pages; make a plan; ask you a question; and hand a side task to a worker agent. More in [How it works](docs/how-it-works.md).
+It has 14 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; make a plan; ask you a question; and hand a side task to a worker agent. More in [How it works](docs/how-it-works.md).
 
 ## Commands
 
