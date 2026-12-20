@@ -197,7 +197,8 @@ def test_prompts_share_the_working_method(persona):
 def test_glob_stays_in_project(sandbox, pattern):
     from tools.glob import glob_tool
     result = json.loads(glob_tool(pattern))
-    assert result["status"] == "failed"
+    if os.name == "nt" or ":" not in pattern:       # "C:" is an ordinary folder name on Linux
+        assert result["status"] == "failed"
     assert result["matches"] == []
 
 
