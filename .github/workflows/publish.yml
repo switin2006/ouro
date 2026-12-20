@@ -1,0 +1,50 @@
+# Publishes a GitHub release to PyPI as "ouro-code".
+# There is no token: PyPI trusts this workflow in this repository ("trusted publishing").
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: The installed package works and matches the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python -m venv /tmp/fresh
+          /tmp/fresh/bin/pip install -q dist/*.whl
+          cd /tmp
+          test "v$(/tmp/fresh/bin/ouro --version | cut -d' ' -f2)" = "$TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write       # proves to PyPI that this is our workflow
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
