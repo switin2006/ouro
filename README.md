@@ -15,7 +15,7 @@
 |:---:|:---:|:---:|
 | real Django bugs fixed<br><sub>SWE-bench Verified Mini</sub> | hard Python exercises solved<br><sub>Aider Polyglot</sub> | to run with a free model<br><sub>Nemotron 120B on NVIDIA</sub> |
 
-[Quick start](#quick-start) · [What it does](#what-it-does) · [Benchmark](#benchmark) · [Safety](#safety) · [Docs](#docs)
+[Quick start](#quick-start) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Benchmark](#benchmark) · [Safety](#safety) · [Docs](#docs)
 
 </div>
 
@@ -63,6 +63,41 @@ ouro
 | ⚡ **Works in parallel** | Runs several tools at once and can hand side tasks to worker agents |
 | 📜 **Hides nothing** | `ouro-logs` shows every message, tool call and output, even live |
 
+## How it works
+
+```mermaid
+flowchart LR
+    U([Your request]) --> M[Memory]
+    M --> L{{Model}}
+    L -->|wants a tool| P[Asks you if it changes something]
+    P --> T[Tools run in parallel]
+    T -->|plain-text result| M
+    L -->|finished| A([Answer])
+```
+
+Ouro is written from scratch in Python, without an agent framework. The model decides the next step, Ouro carries it out and feeds the result back, until the work is done.
+
+| Problem | What Ouro does about it |
+|---|---|
+| **Long tasks outgrow the model's memory** | Shortens old steps to a one-line note before dropping any, and always keeps your request |
+| **Test runs print thousands of lines** | Shows the model the start and the end, and says how much was cut |
+| **Models sometimes return an empty or cut-off reply** | Notices it and asks the model to continue, instead of taking it as the answer |
+| **Free APIs get busy** | Waits and tries again, and stops with a clear message if that doesn't help |
+| **Agents can run forever** | Stops after 60 steps and reports what's done and what's left |
+
+It has 13 tools: list, find, search, read, write and edit files; run commands and Python; search the web and fetch pages; make a plan; ask you a question; and hand a side task to a worker agent. More in [How it works](docs/how-it-works.md).
+
+## Commands
+
+| | |
+|---|---|
+| `/undo` | Take back the file changes of the last request |
+| `/approvals` | See or reset what you always allow |
+| `/persona <name>` | Switch between `coder`, `debugger` and `default` |
+| `/tools`, `/help` | List the tools or all commands |
+| `/clear` | Start a fresh conversation |
+| `ouro-logs latest --follow` | Watch a session live from a second terminal |
+
 ## Benchmark
 
 Ouro comes with its own benchmark runner. Each attempt runs in a container without internet access, hidden tests or solutions, and is graded in a fresh one.
@@ -71,6 +106,20 @@ Ouro comes with its own benchmark runner. Each attempt runs in a container witho
 |---|:---:|---|
 | **SWE-bench Verified Mini:** 8 real Django bugs, official grader | **6 of 8** | 19 model calls, 1½ minutes |
 | **Aider Polyglot:** 14 hard Python exercises, 3 runs each | **11 of 14** every time | 13 model calls, 2½ minutes |
+
+```mermaid
+flowchart LR
+    T[Task] --> B
+    subgraph B [Sealed container, no internet]
+        O[Ouro]
+    end
+    O <-->|only way out| X[Proxy holds the API key]
+    X <--> N[(Model)]
+    B -->|patch| G[Fresh container]
+    G -->|hidden tests| R([Solved or not])
+```
+
+Ouro can't look up a solution, open the test files or see the API key. Only its patch leaves the container, so nothing else it does can influence the grading.
 
 These are small sets, the Django bugs were run once, and in Polyglot a failed first try gets a second one after seeing the failed tests, as in Aider's own benchmark. Both benchmarks are public, so the model may have seen some solutions in training. [Full results and raw data](docs/results/README.md) · [Run it yourself](eval/README.md)
 
