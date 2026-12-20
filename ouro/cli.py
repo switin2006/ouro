@@ -611,7 +611,7 @@ async def main_loop(persona: str = "auto"):
 def parse_args():
     parser = argparse.ArgumentParser(
         prog="ouro",
-        description="Ouro — a terminal coding agent with its own benchmark",
+        description="Ouro — a coding agent that lives in your terminal",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"

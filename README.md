@@ -4,24 +4,20 @@
 
 # Ouro
 
-**A terminal coding agent that fixes real bugs, and proves it on public benchmarks.**
+**A coding agent that lives in your terminal. It reads your code, makes the change and checks its own work.**
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/ouro/tests.yml?branch=main&style=flat-square&label=tests&color=E8891C)](https://github.com/switin2006/ouro/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-E8891C?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/runs_on-Windows_%7C_Linux-E8891C?style=flat-square)](.github/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-MIT-E8891C?style=flat-square)](LICENSE)
 
-| **6 of 8** | **11 of 14** | **Free** |
-|:---:|:---:|:---:|
-| real Django bugs fixed<br><sub>SWE-bench Verified Mini</sub> | hard Python exercises solved<br><sub>Aider Polyglot</sub> | to run with a free model<br><sub>Nemotron 120B on NVIDIA</sub> |
-
-[Quick start](#quick-start) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Benchmark](#benchmark) · [Safety](#safety) · [Docs](#docs)
+[Quick start](#quick-start) · [What you can ask](#what-you-can-ask) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Safety](#safety) · [Docs](#docs)
 
 </div>
 
 ---
 
-Tell Ouro what's wrong, in plain words. It reads your code, runs your tests, fixes the problem and checks its own work. You approve every change.
+Tell Ouro what you need, in plain words. It finds the right place in your code, makes the change, runs your tests and explains what it did. You decide what it may change, and it works with a free model.
 
 <div align="center">
 <img src="assets/session.png" alt="Ouro in the terminal: it reads the files, runs the failing tests, shows the fix as a diff after approval, reruns the tests and explains the two bugs" width="720">
@@ -51,6 +47,14 @@ If the key is missing, Ouro tells you exactly where the file belongs. It also wo
 cd my-project
 ouro
 ```
+
+## What you can ask
+
+- *"The tests in test_cart.py fail. Find out why and fix it."*
+- *"Add a --verbose flag to the command line tool, with a test."*
+- *"How does the login work in this project?"*
+- *"Rename get_data to load_orders everywhere and make sure nothing breaks."*
+- *"Write a script that turns this CSV into a summary by month."*
 
 ## What it does
 
@@ -98,37 +102,16 @@ It has 13 tools: list, find, search, read, write and edit files; run commands an
 | `/clear` | Start a fresh conversation |
 | `ouro-logs latest --follow` | Watch a session live from a second terminal |
 
-## Benchmark
-
-Ouro comes with its own benchmark runner. Each attempt runs in a container without internet access, hidden tests or solutions, and is graded in a fresh one.
-
-| Test | Solved | Average per task |
-|---|:---:|---|
-| **SWE-bench Verified Mini:** 8 real Django bugs, official grader | **6 of 8** | 19 model calls, 1½ minutes |
-| **Aider Polyglot:** 14 hard Python exercises, 3 runs each | **11 of 14** every time | 13 model calls, 2½ minutes |
-
-```mermaid
-flowchart LR
-    T[Task] --> B
-    subgraph B [Sealed container, no internet]
-        O[Ouro]
-    end
-    O <-->|only way out| X[Proxy holds the API key]
-    X <--> N[(Model)]
-    B -->|patch| G[Fresh container]
-    G -->|hidden tests| R([Solved or not])
-```
-
-Ouro can't look up a solution, open the test files or see the API key. Only its patch leaves the container, so nothing else it does can influence the grading.
-
-These are small sets, the Django bugs were run once, and in Polyglot a failed first try gets a second one after seeing the failed tests, as in Aider's own benchmark. Both benchmarks are public, so the model may have seen some solutions in training. [Full results and raw data](docs/results/README.md) · [Run it yourself](eval/README.md)
-
 ## Safety
 
 - **You approve everything that matters.** File changes, commands and code ask first. Enter means no.
 - **"Always allow" stays narrow.** For a command it covers that exact command and nothing else, until you close Ouro.
 - **File tools stay in your project** and can't read `.env`, `.git` or other hidden files.
 - **Approved commands are not sandboxed.** They can do anything your account can, so read them first.
+
+## Does it work?
+
+I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 real Django bugs** from SWE-bench and solved **11 of 14 hard Python exercises** from Aider's Polyglot benchmark. These are small sets, so see them as a sign, not a ranking: [how it was measured, limits and raw data](docs/results/README.md).
 
 ## Docs
 

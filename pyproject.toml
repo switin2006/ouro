@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ouro-agent"
-description = "A terminal coding agent with its own benchmark"
+description = "A coding agent that lives in your terminal"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
