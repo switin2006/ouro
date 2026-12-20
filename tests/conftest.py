@@ -22,7 +22,8 @@ def sandbox(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_run_logs(monkeypatch):
-    """Tests never write run logs into the repo; a test can point them elsewhere."""
+    """Tests never write run logs or conversations into the repo; a test can point them elsewhere."""
     from ouro.utils.config import Config
 
     monkeypatch.setattr(Config, "RUN_LOG_DIR", "off")
+    monkeypatch.setattr(Config, "SESSION_DIR", "off")

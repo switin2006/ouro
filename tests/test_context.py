@@ -120,6 +120,7 @@ def test_long_agent_session_stays_valid(monkeypatch):
         else:
             msg = NS(content="done", tool_calls=None)
         return NS(choices=[NS(message=msg)])
+        yield       # the real one is a generator too
 
     monkeypatch.setattr(agent, "_call_llm_with_retry", fake_llm)
     monkeypatch.setattr(agents.core, "execute_tool_call", lambda name, args: "w" * 5000)

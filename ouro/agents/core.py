@@ -15,8 +15,9 @@ cost (when the provider reports it) and timings are totalled per request.
 """
 import json
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
+from types import SimpleNamespace
 from typing import Any, Dict, Generator, Optional
 
 from ouro import tool_registry
@@ -26,6 +27,7 @@ from ouro.utils.context import ContextManager
 from ouro.utils.llm import extra_body, make_client
 from ouro.utils.prompts import get_system_prompt
 from ouro.utils.runlog import RunLog
+from ouro.utils.stop import POLL, Stopped, background, stop_all, stops
 
 STEP_LIMIT_NOTE = (
     "[Ouro] You have reached the step limit for this request. Do not call any more tools. "
@@ -80,6 +82,46 @@ def _usage_numbers(response: Any):
     return prompt, completion, cost
 
 
+def _read_stream(chunks: Any) -> Generator[str, None, Any]:
+    """
+    Yield the text of a streamed reply as it arrives, then return the whole
+    reply in the same shape as a normal one.
+    """
+    text, calls, finish_reason, usage = [], [], None, None
+    for chunk in chunks:
+        usage = getattr(chunk, "usage", None) or usage
+        if not chunk.choices:
+            continue
+        choice = chunk.choices[0]
+        finish_reason = choice.finish_reason or finish_reason
+        delta = choice.delta
+        if delta is None:
+            continue
+        if delta.content:
+            text.append(delta.content)
+            yield delta.content
+        for piece in delta.tool_calls or []:
+            # Pieces of one call share an index. Some servers leave it out and
+            # send each call whole, with its own id.
+            call = next((c for c in calls if c.index == piece.index), None) if piece.index is not None else None
+            if call is None and (piece.index is not None or piece.id or not calls):
+                call = SimpleNamespace(
+                    index=piece.index, id="", type="function", function=SimpleNamespace(name="", arguments=""))
+                calls.append(call)
+            call = call or calls[-1]
+            call.id = call.id or piece.id or ""
+            if piece.function:
+                call.function.name = call.function.name or piece.function.name or ""
+                call.function.arguments += piece.function.arguments or ""
+    if finish_reason is None:
+        raise ConnectionError("the reply ended before it was complete")
+    for i, call in enumerate(calls):
+        call.id = call.id or f"call_{int(time.time() * 1000)}_{i}"
+    message = SimpleNamespace(content="".join(text) or None, tool_calls=calls or None)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason=finish_reason)], usage=usage)
+
+
 class AgentCore:
     label = "agent"
     excluded_tools = frozenset()
@@ -92,6 +134,7 @@ class AgentCore:
         client: Any = None,
         max_turns: Optional[int] = None,
         log: bool = True,
+        stream: bool = False,
     ):
         """
         Args:
@@ -100,8 +143,10 @@ class AgentCore:
             client:    Optional ready-made OpenAI-compatible client (used by tests).
             max_turns: Model calls allowed per request.
             log:       Write a run log (see Config.RUN_LOG_DIR).
+            stream:    Also yield replies piece by piece, as `text` events.
         """
         self.persona = persona or Config.PERSONA
+        self.stream = stream
 
         self.client = client if client is not None else make_client(hf_token)
 
@@ -144,7 +189,36 @@ class AgentCore:
     #  Model call
     # ──────────────────────────────────────────────────────────────
 
-    def _call_llm_with_retry(self, messages=None, use_tools: bool = True) -> Any:
+    def _ask(self, kwargs: dict) -> Generator[AgentEvent, None, Any]:
+        """One model call. When streaming, yields the reply piece by piece first."""
+        def call():
+            create = self.client.chat.completions.create
+            if not self.stream:
+                return create(**kwargs)
+            chunks = create(**kwargs, stream=True, stream_options={"include_usage": True})
+            try:
+                return (yield from _read_stream(chunks))
+            finally:
+                close = getattr(chunks, "close", None)
+                if close:
+                    close()
+
+        started = False
+        pieces = background(call)
+        try:
+            while True:
+                try:
+                    piece = next(pieces)
+                except StopIteration as done:
+                    return done.value
+                started = True
+                yield AgentEvent(type="text", content=piece)
+        except Exception:
+            if started:
+                yield AgentEvent(type="text_reset", content="")
+            raise
+
+    def _call_llm_with_retry(self, messages=None, use_tools: bool = True) -> Generator[AgentEvent, None, Any]:
         """Model call with backoff. use_tools=False asks for a plain-text reply."""
         kwargs: Dict[str, Any] = dict(
             model=Config.MODEL_ID,
@@ -162,7 +236,7 @@ class AgentCore:
         last_err: Optional[Exception] = None
         while retries <= Config.MAX_RETRIES:
             try:
-                return self.client.chat.completions.create(**kwargs)
+                return (yield from self._ask(kwargs))
             except Exception as e:
                 last_err = e
                 msg = str(e)
@@ -196,10 +270,10 @@ class AgentCore:
                 time.sleep(Config.RETRY_DELAY * retries)
         raise RuntimeError(f"LLM call failed after {Config.MAX_RETRIES} retries: {last_err}")
 
-    def _timed_call(self, usage: Usage, turn: int, **kwargs) -> Any:
+    def _timed_call(self, usage: Usage, turn: int, **kwargs) -> Generator[AgentEvent, None, Any]:
         """Call the model, add tokens and cost to `usage`, and log the call."""
         start = time.time()
-        response = self._call_llm_with_retry(**kwargs)
+        response = yield from self._call_llm_with_retry(**kwargs)
         elapsed = time.time() - start
         prompt, completion, cost = _usage_numbers(response)
         usage.model_calls += 1
@@ -243,20 +317,31 @@ class AgentCore:
         Returns:
             Dict mapping call_id → (raw_result, seconds).
         """
+        # Calls that ask the user something stay in this thread, one after another,
+        # so Ctrl+C reaches the question and changes happen in the order given.
+        asks = tool_registry.CONFIRM_TOOLS | {"question_tool"}
         if len(tool_calls_data) == 1:
-            tc = tool_calls_data[0]
-            return {tc["call_id"]: self._run_tool(tc)}
+            asks = asks | {"spawn_agent"}       # a worker may ask as well
+        if any(tc["name"] in asks for tc in tool_calls_data):
+            return {tc["call_id"]: self._run_tool(tc) for tc in tool_calls_data}
 
         max_workers = min(len(tool_calls_data), Config.MAX_PARALLEL_TOOLS)
         results: dict = {}
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        pool = ThreadPoolExecutor(max_workers=max_workers)
+        try:
             future_to_id = {pool.submit(self._run_tool, tc): tc["call_id"] for tc in tool_calls_data}
-            for future in as_completed(future_to_id):
-                call_id = future_to_id[future]
-                try:
-                    results[call_id] = future.result()
-                except Exception as e:
-                    results[call_id] = (json.dumps({"status": "failed", "error": str(e)}), 0.0)
+            waiting = set(future_to_id)
+            while waiting:
+                finished, waiting = wait(waiting, timeout=POLL, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    call_id = future_to_id[future]
+                    try:
+                        results[call_id] = future.result()
+                    except Exception as e:
+                        results[call_id] = (json.dumps({"status": "failed", "error": str(e)}), 0.0)
+        finally:
+            # After Ctrl+C, don't wait for the tools that are still running.
+            pool.shutdown(wait=False, cancel_futures=True)
         return results
 
     # ──────────────────────────────────────────────────────────────
@@ -270,6 +355,8 @@ class AgentCore:
         Yields AgentEvent objects:
             tool_call   — before each tool runs
             tool_result — after each tool returns (raw JSON, for the UI)
+            text        — a piece of the reply as it arrives (only with stream=True)
+            text_reset  — forget the pieces so far; the reply is starting over
             answer      — final reply (also used for the step-limit summary)
             error       — unrecoverable failure
             info        — notes such as reaching the step limit
@@ -277,8 +364,16 @@ class AgentCore:
         """
         usage = Usage()
         start = time.time()
+        # AGENTS.md may have changed since the last request.
+        self.system_prompt = get_system_prompt(self.persona)
+        self.memory.set_system_prompt(self.system_prompt)
         self.runlog.event("request", content=user_input)
-        yield from self._run(user_input, usage)
+        try:
+            yield from self._run(user_input, usage)
+        except Stopped:
+            self.memory.finish_stopped_request()
+            self.runlog.event("stopped")
+            yield AgentEvent(type="error", content="Stopped by the user.")
         usage.seconds = time.time() - start
         self.session_usage.add(usage)
         self.runlog.event("request_done", **asdict(usage))
@@ -288,19 +383,24 @@ class AgentCore:
         self.memory.add_message("user", user_input)
         note = None     # a one-time reminder for the next call
         nudges = 0
+        stops_before = stops()
 
         for turn in range(1, self.max_turns + 1):
+            if stops() != stops_before:     # a worker whose request was stopped
+                raise Stopped()
             try:
                 if note:
                     reminder = [{"role": "user", "content": note}]
-                    response = self._timed_call(usage, turn, messages=self.memory.get_messages() + reminder)
+                    response = yield from self._timed_call(usage, turn, messages=self.memory.get_messages() + reminder)
                 else:
-                    response = self._timed_call(usage, turn)
+                    response = yield from self._timed_call(usage, turn)
             except Exception as e:
                 self.runlog.event("error", message=str(e))
                 yield AgentEvent(type="error", content=f"Critical LLM Failure: {e}")
                 return
 
+            if stops() != stops_before:
+                raise Stopped()
             message = response.choices[0].message
 
             if not message.tool_calls:
@@ -310,6 +410,8 @@ class AgentCore:
                     nudges += 1
                     note = CUT_OFF_NOTE if cut_off else EMPTY_NOTE
                     self.runlog.event("nudge", turn=turn, reason="cut off" if cut_off else "empty")
+                    if answer and self.stream:
+                        yield AgentEvent(type="text_reset", content="")
                     continue
                 self.memory.add_message("assistant", answer)
                 self.runlog.event("answer", content=answer)
@@ -380,7 +482,7 @@ class AgentCore:
         )
         note = {"role": "user", "content": STEP_LIMIT_NOTE}
         try:
-            response = self._timed_call(
+            response = yield from self._timed_call(
                 usage, self.max_turns + 1,
                 messages=self.memory.get_messages() + [note],
                 use_tools=False,
@@ -403,6 +505,15 @@ class AgentCore:
     # ──────────────────────────────────────────────────────────────
     #  Utilities
     # ──────────────────────────────────────────────────────────────
+
+    def stop(self) -> None:
+        """
+        Call after Ctrl+C interrupted chat(): ends commands and workers that are
+        still running, and leaves a conversation that can go on.
+        """
+        stop_all()
+        self.memory.finish_stopped_request()
+        self.runlog.event("stopped")
 
     def clear_memory(self) -> None:
         """Reset conversation history and re-scan tools from disk."""

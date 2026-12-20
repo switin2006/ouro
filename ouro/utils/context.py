@@ -91,6 +91,21 @@ class ContextManager:
     def add_tool_calls(self, message_object: Any):
         self.messages.append(_assistant_dict(message_object))
 
+    def finish_stopped_request(self):
+        """
+        Make the history valid after a request was stopped half-way.
+
+        The API requires a result for every tool call, and a reply after
+        every request.
+        """
+        last = next((i for i in range(len(self.messages) - 1, -1, -1) if self.messages[i].get("role") != "tool"), 0)
+        done = {m.get("tool_call_id") for m in self.messages[last + 1:]}
+        for tc in self.messages[last].get("tool_calls") or []:
+            if tc["id"] not in done:
+                self.add_message("tool", "Stopped by the user. It may have been partly done.", tool_call_id=tc["id"])
+        if self.messages[-1].get("role") in ("user", "tool"):
+            self.add_message("assistant", "(The user stopped me here.)")
+
     # ── Budgeting ──────────────────────────────────────────────────
 
     def _estimate_tokens(self, msg: Any) -> int:
@@ -188,6 +203,10 @@ class ContextManager:
                 kept_before = block + kept_before
 
         return [self.system_prompt] + kept_before + pinned + kept_after
+
+    def restore(self, messages: List[Dict[str, Any]]):
+        """Go on with an earlier conversation, given without its system prompt."""
+        self.messages = [self.system_prompt] + list(messages)
 
     def set_system_prompt(self, system_prompt: Dict[str, str]):
         """Swap the system prompt (e.g. a new persona) without losing history."""

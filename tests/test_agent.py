@@ -72,6 +72,7 @@ def make_agent(monkeypatch, replies, max_turns=None):
     def fake_llm(messages=None, use_tools=True):
         calls.append({"messages": messages, "use_tools": use_tools})
         return replies[min(len(calls), len(replies)) - 1]
+        yield       # the real one is a generator too
 
     monkeypatch.setattr(agent, "_call_llm_with_retry", fake_llm)
     monkeypatch.setattr(agents.core, "execute_tool_call",
@@ -135,7 +136,12 @@ def test_run_log_records_the_session(monkeypatch, tmp_path):
     agent = main.Agent(client=object())
     replies = iter([response(tool_message("grep_tool"), NS(prompt_tokens=7, completion_tokens=3)),
                     response(NS(content="done", tool_calls=None))])
-    monkeypatch.setattr(agent, "_call_llm_with_retry", lambda **kw: next(replies))
+
+    def fake_llm(**kwargs):
+        return next(replies)
+        yield
+
+    monkeypatch.setattr(agent, "_call_llm_with_retry", fake_llm)
     monkeypatch.setattr(agents.core, "execute_tool_call", lambda n, a: '{"output": "found"}')
     list(agent.chat("search"))
 

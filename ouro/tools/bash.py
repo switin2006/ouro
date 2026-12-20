@@ -5,6 +5,7 @@ from typing import Optional
 from ouro.utils.schema_helper import tool
 from ouro.utils.secure_fs import resolve_path, SecurityError
 from ouro.utils.config import Config
+from ouro.utils.stop import run
 
 @tool
 def bash_tool(command: str, workdir: Optional[str] = None, timeout: int = Config.BASH_TIMEOUT_MS) -> str:
@@ -12,6 +13,7 @@ def bash_tool(command: str, workdir: Optional[str] = None, timeout: int = Config
     Runs a shell command in the project and returns its exit code, stdout and stderr.
     Long output is shortened to its start and end, so prefer focused commands
     (e.g. run one test file, or pipe through head/tail/grep).
+    Commands get no keyboard input, and everything they started ends with them.
 
     :param command: The shell command to execute.
     :param workdir: Optional relative path to the working directory.
@@ -38,14 +40,11 @@ def bash_tool(command: str, workdir: Optional[str] = None, timeout: int = Config
     # 3. Execution
     timeout_sec = timeout / 1000.0
     try:
-        process = subprocess.run(
+        process = run(
             command,
+            timeout=timeout_sec,
             shell=True,
             cwd=target_dir,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=timeout_sec,
             executable="/bin/bash" if os.name != 'nt' else None
         )
         

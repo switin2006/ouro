@@ -5,6 +5,7 @@ import os
 import tempfile
 from typing import Optional
 from ouro.utils.schema_helper import tool
+from ouro.utils.stop import run
 
 # ------------------------------------------------------------------
 # SAFE EXEC CONFIGURATION
@@ -99,12 +100,7 @@ def code_exec(
             tmp.write(code)
             tmp_path = tmp.name
 
-        proc = subprocess.run(
-            [interpreter, tmp_path],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        proc = run([interpreter, tmp_path], timeout=timeout)
 
         stdout = proc.stdout or ""
         stderr = proc.stderr or ""

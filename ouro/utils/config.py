@@ -115,6 +115,11 @@ class Config:
     # Set OURO_RUN_LOG_DIR=off to turn logging off.
     RUN_LOG_DIR: str = os.getenv("OURO_RUN_LOG_DIR", str(DATA / "runs"))
 
+    # ── Saved conversations ────────────────────────────────────────
+    # The last conversation of each project, for `ouro --continue`.
+    # Set OURO_SESSION_DIR=off to save nothing.
+    SESSION_DIR: str = os.getenv("OURO_SESSION_DIR", str(DATA / "sessions"))
+
 
 
 
@@ -124,6 +129,8 @@ class AgentEvent:
     Structured event payload yielded by Agent.chat() and consumed by the CLI.
 
     Types:
+        text        — the next piece of a reply, as it arrives (streaming only)
+        text_reset  — forget the pieces so far; the reply is starting over
         tool_call   — agent is about to call a tool
         tool_result — tool has returned a result
         answer      — agent's final prose response (loop ends)
