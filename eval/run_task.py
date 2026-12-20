@@ -25,8 +25,8 @@ from sandbox.docker_env import DISABLED_TOOLS, IMAGE, RUNTIME, RUNTIME_PYTHON, C
 GIT = ("git", "-c", "safe.directory=*", "-c", "user.name=eval", "-c", "user.email=eval@localhost",
        "-c", "core.autocrlf=false")
 
-# Never part of a fix: caches, the plan tool's file, and files that could change how tests run.
-IGNORED = ("**/__pycache__/**", "**/.pytest_cache/**", "active_plan.json")
+# Never part of a fix: caches, and files that could change how tests run.
+IGNORED = ("**/__pycache__/**", "**/.pytest_cache/**")
 TEST_CONFIG = ("conftest.py", "**/conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml",
                f"{tasklib.HIDDEN_TESTS_DIR}/**")
 

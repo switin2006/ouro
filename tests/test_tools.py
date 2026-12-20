@@ -97,3 +97,20 @@ def test_safe_tools_need_no_approval(sandbox, monkeypatch):
     (sandbox / "a.txt").write_text("hi", encoding="utf-8")
     out = json.loads(tool_registry.execute_tool_call("read_file", {"file_path": "a.txt"}))
     assert out["status"] == "success"
+
+
+# ── plan ───────────────────────────────────────────────────────────
+
+def test_plans_are_kept_per_project_and_outside_it(tmp_path, monkeypatch):
+    from ouro.tools import plan as plan_tool
+
+    monkeypatch.setattr(plan_tool, "_PLANS_DIR", tmp_path / "ouro" / "plans")
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+    monkeypatch.chdir(tmp_path / "one")
+    created = json.loads(plan_tool.plan(action="create", title="T", goal="G", steps=["first", "second"]))
+    assert created["status"] == "success"
+    assert list((tmp_path / "one").iterdir()) == []
+    assert "first" in json.loads(plan_tool.plan(action="view"))["output"]
+    monkeypatch.chdir(tmp_path / "two")
+    assert "No active plan" in json.loads(plan_tool.plan(action="view"))["output"]

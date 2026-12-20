@@ -1,31 +1,21 @@
+import hashlib
 import json
 import os
 import time
+from pathlib import Path
 from typing import Optional, Literal, List
+
+from ouro.utils.paths import DATA
 from ouro.utils.schema_helper import tool
 
-# ------------------------------------------------------------------
-# WHAT IS THIS TOOL?
-#
-# `todo` = flat shopping list  → "do A, do B, do C"
-# `plan` = structured blueprint → "Phase 1 (goal: X) has steps A→B→C,
-#                                   Phase 2 (goal: Y) has steps D→E"
-#
-# The agent MUST call plan(action='create') before any multi-step task.
-# This forces it to commit to a structured approach first, like a
-# senior engineer writing a design doc before writing code.
-#
-# Key differences from todo:
-#  1. Has a top-level GOAL (the "why")
-#  2. Steps have PHASES (group related work)
-#  3. Steps have DEPENDS_ON (enforce ordering, prevent skipping)
-#  4. Steps have ASSIGNED_PERSONA (which agent type should do this)
-#  5. Steps have RATIONALE (the "why" for each step)
-#  6. The plan has an overall STATUS (draft → active → done → failed)
-#  7. Only ONE active plan at a time (forces focus)
-# ------------------------------------------------------------------
+# A plan has a goal and ordered steps, each with a status. There is one active
+# plan per project, kept in Ouro's own folder so nothing is left in the project.
+_PLANS_DIR = DATA / "plans"
 
-_PLAN_FILE = "active_plan.json"
+
+def _plan_file() -> Path:
+    project = os.path.normcase(os.path.realpath(os.getcwd()))
+    return _PLANS_DIR / (hashlib.sha256(project.encode("utf-8")).hexdigest()[:16] + ".json")
 
 
 # ------------------------------------------------------------------
@@ -33,18 +23,15 @@ _PLAN_FILE = "active_plan.json"
 # ------------------------------------------------------------------
 
 def _load_plan() -> dict:
-    if not os.path.exists(_PLAN_FILE):
-        return {}
     try:
-        with open(_PLAN_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(_plan_file().read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def _save_plan(plan: dict) -> None:
-    with open(_PLAN_FILE, "w", encoding="utf-8") as f:
-        json.dump(plan, f, indent=2)
+    _PLANS_DIR.mkdir(parents=True, exist_ok=True)
+    _plan_file().write_text(json.dumps(plan, indent=2), encoding="utf-8")
 
 
 def _now() -> str:
