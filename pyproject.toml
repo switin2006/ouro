@@ -31,4 +31,5 @@ include = ["ouro*"]
 ouro = ["variants/*/prompts.json"]
 
 [tool.pytest.ini_options]
+faulthandler_timeout = 15       # a test that takes longer prints where it is stuck
 testpaths = ["tests"]
