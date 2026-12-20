@@ -15,7 +15,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 [![Inference](https://img.shields.io/badge/Inference-OpenAI--compatible-FF6B00?style=flat-square)](#configuration)
-[![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)](#development)
+[![Tests](https://img.shields.io/github/actions/workflow/status/switin2006/CodeCopilot/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/switin2006/CodeCopilot/actions/workflows/tests.yml)
 
 **[Quick start](#quick-start)** · **[Tools](#tools)** · **[How it works](#how-it-works)** · **[Safety](#safety)** · **[Benchmark](#benchmark)**
 
@@ -40,15 +40,10 @@ It also comes with a **benchmark runner** that lets Ouro solve public coding pro
 **1. Install**
 
 ```bash
-git clone https://github.com/switin2006/CodeCopilot.git ouro
-cd ouro
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-# source .venv/bin/activate     # macOS / Linux
-pip install -r requirements.txt
+pip install git+https://github.com/switin2006/CodeCopilot.git
 ```
 
-**2. Add your API key.** Copy `.env.example` to `.env` in the install folder and set your key:
+**2. Add your API key.** Create a file named `.env` in a folder named `.ouro` in your home directory (`~/.ouro/.env`, or `C:\Users\you\.ouro\.env` on Windows). Ouro tells you the exact place if the key is missing.
 
 ```dotenv
 NVIDIA_API_KEY="nvapi-..."
@@ -56,24 +51,34 @@ NVIDIA_API_KEY="nvapi-..."
 
 # or, with NVIDIA_API_KEY left out:
 # OPENROUTER_API_KEY="sk-or-..."
-# OPENROUTER_MODEL="deepseek/deepseek-v4.1-flash"   # the default; any OpenRouter model with tool support
 ```
 
-`.env.example` lists every other setting, including how to use a custom OpenAI-compatible endpoint such as a local model server.
+[.env.example](.env.example) lists every other setting, including how to use a custom OpenAI-compatible endpoint such as a local model server.
 
-**3. Run it**
+**3. Run it** in the folder you want to work on:
 
 ```bash
-python cli.py                                  # work on the current folder
-python cli.py --workdir D:\some\other\project  # work on another folder
-python cli.py --persona coder                  # skip auto-routing
+ouro                                  # work on the current folder
+ouro --workdir path/to/other/project  # work on another folder
+ouro --persona coder                  # skip auto-routing
 ```
 
-On Windows, `ouro.bat` runs it from any folder. Add the install folder to your user `PATH` to type `ouro` anywhere:
+<details>
+<summary>Run it from a copy of the repository instead</summary>
 
-```powershell
-[Environment]::SetEnvironmentVariable("PATH", [Environment]::GetEnvironmentVariable("PATH", "User") + ";C:\path\to\ouro", "User")
+```bash
+git clone https://github.com/switin2006/CodeCopilot.git ouro
+cd ouro
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # macOS / Linux
+pip install -r requirements.txt
+python cli.py
 ```
+
+Here the `.env` file goes in the repository folder. On Windows, `ouro.bat` starts this copy from any folder.
+
+</details>
 
 ---
 
@@ -105,7 +110,7 @@ A real session: Ouro finds two bugs in a small shopping cart, asks before each c
 | ❓ | `question_tool` | Ask you a clarifying question | |
 | 🤖 | `spawn_agent` | Hand a sub-task to an isolated worker agent | |
 
-Tools are loaded automatically: drop a function decorated with `@tool` into `tools/` and it appears on the next start.
+Tools are loaded automatically: drop a function decorated with `@tool` into `ouro/tools/` and it appears on the next start.
 
 ---
 
@@ -129,7 +134,7 @@ flowchart TD
 - **Readable tool output:** tools return JSON for the terminal display, but the model gets plain text. Output longer than 12,000 characters keeps its start and end, with a note on what was cut.
 - **Memory:** your latest request is always kept, and a tool call is never separated from its result. When the window fills up, older steps are shortened first (their output becomes a one-line note), and only then dropped.
 - **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
-- **Run logs:** every session writes a JSONL file to `runs/` with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `python viewlog.py` lists them; `python viewlog.py latest --follow` shows messages, tool calls and outputs live.
+- **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
 
 ### Workers
 
@@ -165,7 +170,8 @@ By default every message is routed to a persona by a small classifier call, with
 
 ## Safety
 
-- **Approval gate.** `write_file`, `edit_file`, `bash_tool` and `code_exec` show the full call and ask `y/N` before running, for the main agent and workers alike. Pressing Enter means **no**.
+- **Approval gate.** `write_file`, `edit_file`, `bash_tool` and `code_exec` show the full call and ask `y/N` before running, for the main agent and workers alike. Pressing Enter means **no**. Answering `a` always allows it until you close Ouro: all file changes, or that exact command and no other.
+- **Undo.** `/undo` takes back the file changes of the last request, and leaves alone any file that was changed again since. It covers Ouro's file tools, not what a shell command changes.
 - **Approved commands are not sandboxed.** A shell command or Python snippet you approve can do anything your account can, so read it first.
 - **Path sandbox.** File tools, including `glob_tool`, only work inside the project folder and reject `..` and symlink escapes.
 - **Protected files.** `.env`, `.git/`, `id_rsa`, `node_modules/` and other hidden files are blocked for reading, searching and writing.
@@ -207,6 +213,8 @@ The runner was built so that Ouro could optimize its own instructions: read its 
 |---|---|
 | `/help` | Show all commands |
 | `/tools` | List loaded tools |
+| `/undo` | Take back the file changes of the last request |
+| `/approvals` | Show what you always allow; `/approvals clear` resets it |
 | `/clear` | Clear the conversation |
 | `/persona <name>` | Switch to `coder`, `debugger` or `default` |
 | `/cwd` | Show the working folder |
@@ -216,7 +224,7 @@ The runner was built so that Ouro could optimize its own instructions: read its 
 
 ## Configuration
 
-Settings live in `utils/config.py`. Set these in `.env` to override them:
+Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -237,7 +245,7 @@ Settings live in `utils/config.py`. Set these in `.env` to override them:
 | `OURO_BASH_TIMEOUT_MS` | `120000` | Default timeout for shell commands |
 | `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
 | `OURO_VARIANT` | `v000` | Prompt version to use, a folder in `variants/` |
-| `OURO_RUN_LOG_DIR` | `runs/` in the install folder | Where run logs go; `off` turns them off |
+| `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
 
 Parallel tool calls (4) are set in code.
 
@@ -246,30 +254,20 @@ Parallel tool calls (4) are set in code.
 ## Project structure
 
 ```
-ouro/
-├── cli.py              # Terminal UI and approval prompt
-├── main.py             # Main agent
-├── viewlog.py          # Shows run logs: messages, tool calls, outputs
-├── tool_registry.py    # Loads tools, runs them, checks approval
-├── ouro.bat            # Windows launcher
-├── agents/
-│   ├── core.py         # Agent loop shared by main agent and workers
-│   ├── router.py       # Persona classifier
-│   └── worker.py       # Worker agent (no spawning)
-├── tools/              # 13 tools, loaded automatically
-├── utils/
-│   ├── config.py       # Settings and the AgentEvent type
-│   ├── context.py      # Memory and token budgeting
-│   ├── prompts.py      # Loads the prompts from variants/
-│   ├── llm.py          # Model client and provider options
-│   ├── runlog.py       # JSONL run logs
-│   ├── schema_helper.py# @tool decorator and JSON schemas
-│   └── secure_fs.py    # Path sandbox and blocklist
-├── tests/              # pytest suite
-├── variants/           # Prompt versions as JSON; v000 is the original
-├── eval/               # Benchmark tasks, isolated runner and grading (see eval/README.md)
-└── docs/
-    └── self-improvement-plan.md
+├── ouro/                   # The agent, installable with pip
+│   ├── cli.py              # Terminal UI and approval prompt
+│   ├── session.py          # /undo and "always allow"
+│   ├── main.py             # Main agent
+│   ├── viewlog.py          # Shows run logs: messages, tool calls, outputs
+│   ├── tool_registry.py    # Loads tools, runs them, checks approval
+│   ├── agents/             # Agent loop, workers and persona router
+│   ├── tools/              # 13 tools, loaded automatically
+│   ├── utils/              # Settings, memory, prompts, run logs, path sandbox
+│   └── variants/           # Prompt versions as JSON; v000 is the original
+├── eval/                   # Benchmark tasks, isolated runner and grading (see eval/README.md)
+├── tests/                  # pytest suite, run on GitHub for Windows and Linux
+├── docs/                   # Design of the self-improvement loop
+└── cli.py, viewlog.py      # Start Ouro from a copy of the repository
 ```
 
 ---
