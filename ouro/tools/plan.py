@@ -1,11 +1,9 @@
-import hashlib
 import json
-import os
 import time
 from pathlib import Path
 from typing import Optional, Literal, List
 
-from ouro.utils.paths import DATA
+from ouro.utils.paths import DATA, project_id
 from ouro.utils.schema_helper import tool
 
 # A plan has a goal and ordered steps, each with a status. There is one active
@@ -14,8 +12,7 @@ _PLANS_DIR = DATA / "plans"
 
 
 def _plan_file() -> Path:
-    project = os.path.normcase(os.path.realpath(os.getcwd()))
-    return _PLANS_DIR / (hashlib.sha256(project.encode("utf-8")).hexdigest()[:16] + ".json")
+    return _PLANS_DIR / f"{project_id()}.json"
 
 
 # ------------------------------------------------------------------

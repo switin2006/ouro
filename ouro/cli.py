@@ -15,6 +15,8 @@ import sys
 import json
 import asyncio
 import argparse
+import signal
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Optional
 
@@ -59,7 +61,7 @@ if _workdir:
               file=sys.stderr)
         sys.exit(2)
     os.chdir(target_abs)
-    print(f"[Ouro] Working in: {target_abs}")
+    print(f"[Ouro] Working in: {target_abs}", file=sys.stderr)
 
 # Ouro's own .env comes first, so the API key is found from any folder. Then the
 # project's .env, if any, overrides it.
@@ -86,6 +88,7 @@ from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.padding import Padding
 from rich.syntax import Syntax
 from rich.panel import Panel
 from rich.live import Live
@@ -99,8 +102,12 @@ from rich.markup import escape
 from ouro import __version__
 from ouro.main import Agent, AgentEvent, Config
 from ouro.agents.router import route_persona
-from ouro.session import Approvals, UndoHistory
+from ouro.session import (
+    Approvals, UndoHistory, forget_conversation, load_conversation, save_conversation,
+)
 from ouro.tool_registry import get_all_tool_schemas, set_approver, set_question_handler
+from ouro.utils.prompts import NOTES_FILE, project_notes
+from ouro.utils.stop import stops, wait_for
 
 # ─────────────────────────────────────────────
 #  Console & Style
@@ -152,13 +159,14 @@ def _persona_color(persona: str) -> str:
 def print_banner(persona: str, tool_count: int = 0, auto_routed: bool = False):
     color = _persona_color(persona)
     console.print(f"[bold {color}]{BANNER}[/bold {color}]")
+    notes = f"   [bold white]Notes:[/bold white] [dim]{NOTES_FILE}[/dim]" if project_notes() else ""
     route_note = "  [dim](auto-routed)[/dim]" if auto_routed else ""
     console.print(
         Panel.fit(
             f"[bold white]Model:[/bold white] [dim]{Config.MODEL_ID}[/dim]   "
             f"[bold white]Persona:[/bold white] [{color}]{persona.upper()}[/{color}]{route_note}   "
             f"[bold white]Tools:[/bold white] [dim]{tool_count or '?'} loaded[/dim]\n"
-            f"[bold white]Workdir:[/bold white] [dim]{os.getcwd()}[/dim]\n"
+            f"[bold white]Workdir:[/bold white] [dim]{escape(os.getcwd())}[/dim]{notes}\n"
             f"[dim]Type [bold white]/help[/bold white] for commands  •  "
             f"[bold white]/tools[/bold white] to list tools  •  "
             f"[bold white]exit[/bold white] to quit[/dim]",
@@ -230,7 +238,8 @@ def print_help():
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/persona <name>",    "Switch persona: coder | debugger | default")
     table.add_row("/cwd",               "Show current working directory")
-    table.add_row("exit / quit",        "Exit Ouro")
+    table.add_row("Ctrl+C",             "Stop what Ouro is doing and keep the conversation")
+    table.add_row("exit / quit",        "Exit Ouro; 'ouro --continue' picks the conversation up again")
     console.print(table)
 
 
@@ -281,7 +290,7 @@ def approve_tool_call(tool_name: str, args: dict) -> bool:
         covers = approvals.always_means(tool_name)
         choices = f"y/N, a = always allow {covers}" if covers else "y/N"
         ans = console.input(f"  [bold yellow]Allow? ({choices}) ❯ [/bold yellow]")
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:        # Ctrl+C isn't a "no": it stops the whole request
         ans = ""
     ans = ans.strip().lower()
     always = covers and ans in ("a", "always")
@@ -330,7 +339,7 @@ def ask_questions(questions: list) -> list:
         console.print(f"  [bold cyan]?[/bold cyan] {escape(_printable(q))}", highlight=False)
         try:
             ans = console.input("  [bold cyan]❯ [/bold cyan]")
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             ans = ""
         answers.append(ans.strip())
     console.print(Rule(style="yellow"))
@@ -352,10 +361,232 @@ def format_stats(stats: dict) -> str:
     return "  ·  ".join(parts)
 
 # ─────────────────────────────────────────────
+#  One request
+# ─────────────────────────────────────────────
+
+class LiveReply:
+    """The reply so far. Shows its last lines when it is longer than the window."""
+
+    def __init__(self, text: str, color: str):
+        self.text = text
+        self.color = color
+
+    def __rich_console__(self, console, options):
+        inner = options.update(width=max(20, options.max_width - 6), height=None)
+        lines = console.render_lines(Markdown(self.text), inner, pad=False)
+        room = max(3, console.size.height - 7)
+        shown = Text("\n").join(
+            Text.assemble(*((s.text, s.style or "") for s in line if not s.control)) for line in lines[-room:]
+        )
+        yield Panel(shown, title=f"[{self.color}]✦ Ouro[/{self.color}]", border_style="dim", padding=(1, 2))
+
+
+@contextmanager
+def ctrl_c_interrupts():
+    """
+    Make Ctrl+C raise KeyboardInterrupt here. asyncio would otherwise only
+    cancel the main loop, which does nothing until the request is over.
+    """
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def print_answer(text: str, color: str) -> None:
+    console.print(Panel(Markdown(text), title=f"[bold {color}]✦ Ouro[/bold {color}]",
+                        border_style=color, padding=(1, 2)))
+
+
+def print_error(text: str) -> None:
+    console.print(Panel(Text(str(text), style="bold red"), title="[bold red]⚠ Error[/bold red]", border_style="red"))
+
+
+def print_worker_result(raw: str) -> None:
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        return
+    if result.get("status") != "success":
+        return
+    persona, answer = result.get("worker_persona", "?"), result.get("answer", "")
+    color = _persona_color(persona)
+    console.print(Panel(
+        Text(answer[:400] + "..." if len(answer) > 400 else answer),
+        title=f"[bold {color}]🤖 Worker [{persona.upper()}]  {result.get('tool_calls_made', 0)} tool calls[/bold {color}]",
+        border_style=color, padding=(0, 1),
+    ))
+
+
+def print_diff(raw: str) -> None:
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        return
+    if result.get("diff") and result["diff"] != "No changes made.":
+        console.print(f"    [bold blue]↳ {escape(str(result.get('path', '')))}[/bold blue]")
+        console.print(format_diff(result["diff"]))
+
+
+def run_request(agent: Agent, user_input: str, color: str, approve_call=None, can_ask: bool = True,
+                show_answer=print_answer) -> bool:
+    """
+    Run one request and show it as it happens. Ctrl+C stops it and leaves a
+    conversation that can go on. Returns True if it ended with an answer.
+
+    approve_call(tool_name, args) decides on calls that need approval; by
+    default the user is asked. can_ask=False means nobody can answer questions.
+    """
+    approve_call = approve_call or (lambda name, args: approvals.allows(name, args) or approve_tool_call(name, args))
+    reply = ""          # the text of the current step so far
+    answered = False
+
+    def thinking(text="Thinking..."):
+        return Spinner("dots2", text=f" [{color}]{text}[/{color}]")
+
+    with Live(thinking(), console=console, refresh_per_second=12, transient=True) as live:
+
+        @contextmanager
+        def paused():
+            """The live area would overwrite anything else that is printed."""
+            live.stop()
+            yield
+            live.start()
+
+        def approve(tool_name, args):
+            with paused():
+                approved = approve_call(tool_name, args)
+            if approved:
+                undo_history.before_change(tool_name, args)
+            return approved
+
+        def ask(questions):
+            with paused():
+                return ask_questions(questions)
+
+        set_approver(approve)
+        set_question_handler(ask if can_ask else None)
+
+        try:
+            with ctrl_c_interrupts():
+                for event in agent.chat(user_input):
+                    if event.type == "text":
+                        reply += event.content
+                        if reply.strip():
+                            live.update(LiveReply(reply, color))
+
+                    elif event.type == "text_reset":
+                        reply = ""
+                        live.update(thinking())
+
+                    elif event.type == "tool_call":
+                        with paused():
+                            if reply.strip():       # what it said before using the tool
+                                console.print(Padding(Markdown(reply), (0, 2)))
+                            print_tool_call(event.tool_name, event.tool_args or {})
+                        reply = ""
+                        live.update(thinking(f"{TOOL_ICONS.get(event.tool_name, '🔩')} {event.tool_name}..."))
+
+                    elif event.type == "tool_result":
+                        with paused():
+                            if event.tool_name == "edit_file":
+                                print_diff(event.content)
+                            elif event.tool_name == "spawn_agent":
+                                print_worker_result(event.content)
+                            print_tool_result_summary(event.tool_name, event.content)
+                        live.update(thinking())
+
+                    elif event.type == "info":
+                        with paused():
+                            console.print(f"[dim yellow]ℹ {escape(str(event.content))}[/dim yellow]")
+
+                    elif event.type == "stats":
+                        live.stop()
+                        console.print(f"[dim]{format_stats(event.content or {})}[/dim]")
+
+                    elif event.type == "answer":
+                        live.stop()
+                        show_answer(event.content, color)
+                        answered = True
+
+                    elif event.type == "error":
+                        live.stop()
+                        print_error(event.content)
+        except KeyboardInterrupt:
+            live.stop()
+            agent.stop()
+            if reply.strip() and not answered:
+                console.print(Padding(Markdown(reply), (0, 2)))
+            console.print("[yellow]■ Stopped.[/yellow] [dim]Tell Ouro what to do instead, or /undo its file changes.[/dim]")
+            answered = False
+        finally:
+            undo_history.end_request()
+            save_conversation(agent.memory.messages[1:])
+    return answered
+
+
+def continue_conversation(agent: Agent) -> bool:
+    """Load this project's last conversation into the agent."""
+    messages = load_conversation()
+    if not messages:
+        console.print("[yellow]There is no earlier conversation in this folder, so this is a new one.[/yellow]")
+        return False
+    agent.memory.restore(messages)
+    agent.memory.finish_stopped_request()       # in case Ouro was closed half-way
+    last = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+    console.print(f"[dim]↻ Continuing. Your last message was:[/dim] {escape(_one_line(last, 80))}")
+    return True
+
+
+def run_once(task: str, persona: str, allow_all: bool, resume: bool) -> int:
+    """
+    `ouro -p "task"`: do one task and quit. The answer goes to standard output
+    and everything else to standard error, so scripts can use the answer.
+    Returns the exit code: 0 done, 1 not done or not allowed to finish, 130 stopped.
+    """
+    global console
+    console = Console(stderr=True)
+    can_ask = sys.stdin is not None and sys.stdin.isatty()
+    refused = []
+
+    def approve(tool_name, args):
+        if allow_all or approvals.allows(tool_name, args):
+            return True
+        if can_ask:
+            return approve_tool_call(tool_name, args)
+        refused.append(tool_name)
+        return False
+
+    try:
+        with ctrl_c_interrupts():
+            if persona == "auto":
+                persona, _ = wait_for(lambda: route_persona(task))
+            agent = Agent(persona=persona, stream=True)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as e:
+        print_error(f"{e}\nOuro reads its settings from {ENV_FILE}")
+        return 1
+    if resume:
+        continue_conversation(agent)
+
+    stopped = stops()
+    answered = run_request(agent, task, _persona_color(persona), approve_call=approve, can_ask=can_ask,
+                           show_answer=lambda text, color: print(text, flush=True))
+    if refused:
+        console.print("[yellow]Ouro needed to change files or run commands, and nobody was there to allow it. "
+                      "Use --yes to allow everything.[/yellow]")
+    if stops() != stopped:
+        return 130
+    return 0 if answered and not refused else 1
+
+
+# ─────────────────────────────────────────────
 #  Main Loop
 # ─────────────────────────────────────────────
 
-async def main_loop(persona: str = "auto"):
+async def main_loop(persona: str = "auto", resume: bool = False):
     all_schemas   = get_all_tool_schemas(refresh=True)
     tool_count    = len(all_schemas)
     auto_mode     = (persona == "auto")
@@ -366,15 +597,18 @@ async def main_loop(persona: str = "auto"):
 
 
     agent: Optional[Agent] = None
-    if not auto_mode:
+    if not auto_mode or resume:
         try:
-            agent = Agent(persona=persona)
+            agent = Agent(persona=current_persona, stream=True)
         except Exception as e:
             console.print(f"[bold red]Initialization Error:[/bold red] {e}")
             console.print(
                 f"[dim]Ouro reads its settings from {ENV_FILE}[/dim]"
             )
             return
+
+    if resume:
+        continue_conversation(agent)
 
     session = PromptSession(
         history=InMemoryHistory(),
@@ -426,6 +660,7 @@ async def main_loop(persona: str = "auto"):
             if user_input.lower() == "/clear":
                 if agent:
                     agent.clear_memory()
+                forget_conversation()
                 console.print("[dim]✓ Conversation history cleared.[/dim]")
                 continue
 
@@ -442,7 +677,7 @@ async def main_loop(persona: str = "auto"):
                     continue
                 try:
                     if agent is None:
-                        agent = Agent(persona=new_persona)
+                        agent = Agent(persona=new_persona, stream=True)
                     else:
                         agent.set_persona(new_persona)
                     current_persona = new_persona
@@ -460,7 +695,8 @@ async def main_loop(persona: str = "auto"):
                     refresh_per_second=10,
                     transient=True,
                 ):
-                    routed, route_method = route_persona(user_input)
+                    with ctrl_c_interrupts():
+                        routed, route_method = wait_for(lambda: route_persona(user_input))
                 if agent is None or routed != current_persona:
                     color = _persona_color(routed)
                     method_badge = (
@@ -477,7 +713,7 @@ async def main_loop(persona: str = "auto"):
 
             if agent is None:
                 try:
-                    agent = Agent(persona=current_persona)
+                    agent = Agent(persona=current_persona, stream=True)
                 except Exception as e:
                     console.print(f"[bold red]Initialization Error:[/bold red] {e}")
                     console.print(
@@ -487,113 +723,7 @@ async def main_loop(persona: str = "auto"):
 
             # ── Agent Chat ───────────────────────────────────────────
             console.print("")
-            color = _persona_color(current_persona)
-
-            spinner = Spinner("dots2", text=f" [{color}]Thinking...[/{color}]")
-            with Live(spinner, refresh_per_second=15, transient=True) as live:
-
-                def approve(tool_name, args):
-                    approved = approvals.allows(tool_name, args)
-                    if not approved:
-                        live.stop()     # the spinner would overwrite the prompt
-                        try:
-                            approved = approve_tool_call(tool_name, args)
-                        finally:
-                            live.start()
-                    if approved:
-                        undo_history.before_change(tool_name, args)
-                    return approved
-
-                def ask(questions):
-                    live.stop()
-                    try:
-                        return ask_questions(questions)
-                    finally:
-                        live.start()
-
-                set_approver(approve)
-                set_question_handler(ask)
-
-                try:
-                    for event in agent.chat(user_input):
-
-                        if event.type == "tool_call":
-                            live.stop()
-                            print_tool_call(event.tool_name, event.tool_args or {})
-
-                            live.start()
-                            live.update(
-                                Spinner("dots2", text=f" [{color}]{TOOL_ICONS.get(event.tool_name,'🔩')} {event.tool_name}...[/{color}]")
-                            )
-
-                        elif event.type == "tool_result":
-                            live.stop()
-
-                            if event.tool_name == "edit_file":
-                                try:
-                                    res_dict = json.loads(event.content)
-                                    if res_dict.get("diff") and res_dict["diff"] != "No changes made.":
-                                        console.print(f"    [bold blue]↳ {res_dict.get('path', '')}[/bold blue]")
-                                        console.print(format_diff(res_dict["diff"]))
-                                except Exception:
-                                    pass
-
-                            if event.tool_name == "spawn_agent":
-                                try:
-                                    res_dict = json.loads(event.content)
-                                    if res_dict.get("status") == "success":
-                                        worker_persona = res_dict.get("worker_persona", "?")
-                                        tc_count = res_dict.get("tool_calls_made", 0)
-                                        w_color = _persona_color(worker_persona)
-                                        console.print(
-                                            Panel(
-                                                res_dict.get("answer", "")[:400] + "..."
-                                                if len(res_dict.get("answer", "")) > 400
-                                                else res_dict.get("answer", ""),
-                                                title=f"[bold {w_color}]🤖 Worker [{worker_persona.upper()}]  {tc_count} tool calls[/bold {w_color}]",
-                                                border_style=w_color,
-                                                padding=(0, 1),
-                                            )
-                                        )
-                                except Exception:
-                                    pass
-
-                            print_tool_result_summary(event.tool_name, event.content)
-                            live.start()
-                            live.update(Spinner("dots2", text=f" [{color}]Thinking...[/{color}]"))
-
-                        elif event.type == "info":
-                            live.stop()
-                            console.print(f"[dim yellow]ℹ {escape(str(event.content))}[/dim yellow]")
-                            live.start()
-
-                        elif event.type == "stats":
-                            live.stop()
-                            console.print(f"[dim]{format_stats(event.content or {})}[/dim]")
-
-                        elif event.type == "answer":
-                            live.stop()
-                            console.print(
-                                Panel(
-                                    Markdown(event.content),
-                                    title=f"[bold {color}]✦ Ouro[/bold {color}]",
-                                    border_style=color,
-                                    padding=(1, 2),
-                                )
-                            )
-
-                        elif event.type == "error":
-                            live.stop()
-                            console.print(
-                                Panel(
-                                    f"[bold red]{event.content}[/bold red]",
-                                    title="[bold red]⚠ Error[/bold red]",
-                                    border_style="red",
-                                )
-                            )
-                            break
-                finally:
-                    undo_history.end_request()
+            run_request(agent, user_input, _persona_color(current_persona))
 
         except KeyboardInterrupt:
             console.print("\n[dim](Use 'exit' to quit)[/dim]")
@@ -618,6 +748,9 @@ def parse_args():
             "  ouro                              # use current directory\n"
             "  ouro --workdir D:\\my-project     # operate on another project\n"
             "  ouro -C ..\\other-repo --persona coder\n"
+            "  ouro --continue                   # go on with the last conversation here\n"
+            "  ouro -p \"explain this project\"   # do one task and quit\n"
+            "  ouro -p \"fix the tests\" --yes    # the same, without asking for approval\n"
             "\n"
             "Personas:\n"
             "  --persona auto     # routes per message (default)\n"
@@ -639,8 +772,28 @@ def parse_args():
         default="auto",
         help="Agent persona (default: auto — routes per message)",
     )
+    parser.add_argument(
+        "--continue", "-c",
+        dest="resume", action="store_true",
+        help="Go on with the last conversation in this folder.",
+    )
+    parser.add_argument(
+        "--prompt", "-p",
+        metavar="TASK",
+        help="Do one task, print the answer and quit.",
+    )
+    parser.add_argument(
+        "--yes", "-y",
+        action="store_true",
+        help="With -p: change files and run commands without asking. Only for projects you trust.",
+    )
     parser.add_argument("--version", action="version", version=f"ouro {__version__}")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.yes and args.prompt is None:
+        parser.error("--yes only works together with -p")
+    if args.prompt is not None and not args.prompt.strip():
+        parser.error("-p needs a task")
+    return args
 
 
 def main_sync():
@@ -648,7 +801,9 @@ def main_sync():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
-    asyncio.run(main_loop(persona=args.persona))
+    if args.prompt is not None:
+        sys.exit(run_once(args.prompt, args.persona, allow_all=args.yes, resume=args.resume))
+    asyncio.run(main_loop(persona=args.persona, resume=args.resume))
 
 if __name__ == "__main__":
     main_sync()

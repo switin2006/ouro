@@ -1,10 +1,14 @@
 """
-What the terminal remembers during a session: file changes that /undo can take
-back, and approvals the user gave with "always".
+What the terminal remembers: file changes that /undo can take back, approvals
+the user gave with "always", and the last conversation of each project.
 """
+import json
 import os
+from pathlib import Path
 from typing import Dict, List, Optional
 
+from ouro.utils.config import Config
+from ouro.utils.paths import project_id
 from ouro.utils.secure_fs import SecurityError, resolve_path
 
 FILE_TOOLS = ("write_file", "edit_file")
@@ -17,6 +21,43 @@ def _read(path: str) -> Optional[bytes]:
             return f.read()
     except FileNotFoundError:
         return None
+
+
+def _conversation_file() -> Optional[Path]:
+    if not Config.SESSION_DIR or Config.SESSION_DIR.lower() == "off":
+        return None
+    return Path(Config.SESSION_DIR) / f"{project_id()}.json"
+
+
+def save_conversation(messages: List[dict]) -> None:
+    """Keep this project's conversation (without the system prompt) for `ouro --continue`."""
+    path = _conversation_file()
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"messages": messages}, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, path)     # never leaves a half-written file behind
+    except OSError:
+        pass        # not worth interrupting the work for
+
+
+def load_conversation() -> List[dict]:
+    """The last conversation in this project, or [] if there is none to continue."""
+    path = _conversation_file()
+    try:
+        messages = json.loads(path.read_text(encoding="utf-8"))["messages"] if path else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    valid = isinstance(messages, list) and all(isinstance(m, dict) and m.get("role") for m in messages)
+    return messages if valid else []
+
+
+def forget_conversation() -> None:
+    path = _conversation_file()
+    if path:
+        path.unlink(missing_ok=True)
 
 
 class UndoHistory:

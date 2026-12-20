@@ -17,6 +17,7 @@ venv/
 # What Ouro writes when run from this folder
 /runs/
 /plans/
+/sessions/
 
 # Benchmark: downloaded tasks, grader files and raw results
 eval/polyglot/tasks/
