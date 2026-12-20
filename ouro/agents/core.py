@@ -22,6 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
+from ouro.utils import proof
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -147,6 +148,7 @@ class AgentCore:
         """
         self.persona = persona or Config.PERSONA
         self.stream = stream
+        self._stopped = False       # the last request was interrupted
 
         self.client = client if client is not None else make_client(hf_token)
 
@@ -305,10 +307,33 @@ class AgentCore:
 
     def _run_tool(self, tc: dict):
         start = time.time()
+        if tc.get("held"):
+            return json.dumps({"status": "held", "output": tc["held"]}), 0.0
         if tc.get("bad_arguments"):
             return json.dumps({"status": "failed", "error": tc["bad_arguments"]}), 0.0
         raw = execute_tool_call(tc["name"], tc["args"])
+        if self.proves and tc["name"] in ("edit_file", "write_file") and '"status": "success"' in raw:
+            proof.current.note_change(str(tc["args"].get("file_path", "")))
         return raw, time.time() - start
+
+    @property
+    def proves(self) -> bool:
+        """Whether this agent can prove bug fixes (see utils/proof.py)."""
+        return any(t["function"]["name"] == "prove_fix" for t in self.tools)
+
+    def _hold_for_proof(self, tool_calls_data: list) -> bool:
+        """
+        Debugger only: hold the first change to the code back if no failing test
+        was shown yet. Returns True if it did; that happens once per request.
+        """
+        if self.persona != "debugger" or not self.proves or proof.current.started:
+            return False
+        if any(tc["name"] == "prove_fix" for tc in tool_calls_data):
+            return False
+        held = [tc for tc in tool_calls_data if proof.needs_proof(tc["name"], tc["args"])]
+        for tc in held:
+            tc["held"] = proof.FIRST_NOTE
+        return bool(held)
 
     def _execute_parallel(self, tool_calls_data: list) -> dict:
         """
@@ -365,7 +390,7 @@ class AgentCore:
         usage = Usage()
         start = time.time()
         # AGENTS.md may have changed since the last request.
-        self.system_prompt = get_system_prompt(self.persona)
+        self.system_prompt = get_system_prompt(self.persona, proof=self.proves)
         self.memory.set_system_prompt(self.system_prompt)
         self.runlog.event("request", content=user_input)
         try:
@@ -384,6 +409,11 @@ class AgentCore:
         note = None     # a one-time reminder for the next call
         nudges = 0
         stops_before = stops()
+        may_hold = True         # ask for a failing test before the fix, once
+        may_remind = True       # ask for the passing test after it, once
+        if self.proves and not self._stopped:
+            proof.current.reset()
+        self._stopped = False
 
         for turn in range(1, self.max_turns + 1):
             if stops() != stops_before:     # a worker whose request was stopped
@@ -413,6 +443,13 @@ class AgentCore:
                     if answer and self.stream:
                         yield AgentEvent(type="text_reset", content="")
                     continue
+                if self.proves and may_remind and proof.current.started and not proof.current.done:
+                    may_remind = False
+                    note = proof.FINISH_NOTE
+                    self.runlog.event("nudge", turn=turn, reason="missing the proof")
+                    if self.stream:
+                        yield AgentEvent(type="text_reset", content="")
+                    continue
                 self.memory.add_message("assistant", answer)
                 self.runlog.event("answer", content=answer)
                 yield AgentEvent(type="answer", content=answer)
@@ -437,6 +474,8 @@ class AgentCore:
                     tc.function.arguments = "{}"    # providers reject broken JSON in the history
                 tool_calls_data.append(data)
             self.memory.add_tool_calls(message)
+            if may_hold and self._hold_for_proof(tool_calls_data):
+                may_hold = False
 
             for tc in tool_calls_data:
                 yield AgentEvent(
@@ -512,6 +551,7 @@ class AgentCore:
         still running, and leaves a conversation that can go on.
         """
         stop_all()
+        self._stopped = True        # keep a half-finished proof for the next request
         self.memory.finish_stopped_request()
         self.runlog.event("stopped")
 

@@ -95,7 +95,7 @@ def get_agent_tool_schemas(exclude=(), refresh: bool = False) -> List[Dict[str, 
     ]
 
 # Tools that can change files or run code. Every call needs the user's approval.
-CONFIRM_TOOLS = {"write_file", "edit_file", "bash_tool", "code_exec"}
+CONFIRM_TOOLS = {"write_file", "edit_file", "bash_tool", "code_exec", "prove_fix"}
 
 _approver = None
 _approval_lock = threading.Lock()   # one prompt at a time across parallel calls

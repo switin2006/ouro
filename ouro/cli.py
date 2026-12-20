@@ -106,6 +106,7 @@ from ouro.session import (
     Approvals, UndoHistory, forget_conversation, load_conversation, save_conversation,
 )
 from ouro.tool_registry import get_all_tool_schemas, set_approver, set_question_handler
+from ouro.utils import proof
 from ouro.utils.prompts import NOTES_FILE, project_notes
 from ouro.utils.stop import stops, wait_for
 
@@ -144,6 +145,7 @@ TOOL_ICONS = {
     "plan":             "🗺️ ",
     "code_exec":        "🐍",
     "spawn_agent":      "🤖",
+    "prove_fix":        "🧪",
 }
 
 PERSONA_COLORS = {
@@ -184,6 +186,8 @@ def _one_line(value, limit: int = 40) -> str:
 
 def print_tool_call(tool_name: str, args: dict):
     icon = TOOL_ICONS.get(tool_name, "🔩")
+    if tool_name == "prove_fix" and args.get("stage") == "after":
+        args = {"stage": "after"}       # it always repeats the first command
     args_preview = ", ".join(
         f"[dim]{k}[/dim]=[cyan]{escape(_one_line(v))}[/cyan]"
         for k, v in args.items()
@@ -207,6 +211,8 @@ def print_tool_result_summary(tool_name: str, raw_result: str):
             badge = f"[bold red]✗ exit code {res['exit_code']}[/bold red]"
         elif "exit_code" in res:
             badge = "[bold green]✓ exit code 0[/bold green]"
+        elif status == "held":
+            badge = "[yellow]⏸ not yet: show the bug with a failing test first[/yellow]"
         elif status == "success":
             badge = "[bold green]✓ done[/bold green]"
         else:
@@ -287,6 +293,8 @@ def approve_tool_call(tool_name: str, args: dict) -> bool:
     for key, value in args.items():
         console.print(f"{key}: {_printable(value)}", markup=False, highlight=False, emoji=False)
     try:
+        if tool_name == "prove_fix":
+            console.print("[dim]The same command runs again after the fix, without asking.[/dim]")
         covers = approvals.always_means(tool_name)
         choices = f"y/N, a = always allow {covers}" if covers else "y/N"
         ans = console.input(f"  [bold yellow]Allow? ({choices}) ❯ [/bold yellow]")
@@ -429,6 +437,31 @@ def print_diff(raw: str) -> None:
         console.print(format_diff(result["diff"]))
 
 
+def print_proof(raw: str) -> None:
+    """The test's result before and after the fix, as Ouro saw it."""
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        return
+    if result.get("status") != "success":
+        return
+    red = Text.assemble(("✗ before the fix  ", "bold red"), _one_line(result["before"], 100))
+    if result["stage"] == "before":
+        console.print(Padding(red, (0, 4)))
+        return
+    console.print(Panel(
+        Text("\n").join([
+            red,
+            Text.assemble(("✓ after the fix   ", "bold green"), _one_line(result["after"], 100)),
+            Text(""),
+            Text(f"Test     {result['command']}", style="dim"),
+            Text(f"Changed  {', '.join(result['changed']) or 'no files through the file tools'}", style="dim"),
+            Text("The test itself stayed the same.", style="dim"),
+        ]),
+        title="[bold green]🧪 Proven[/bold green]", border_style="green", padding=(0, 2),
+    ))
+
+
 def run_request(agent: Agent, user_input: str, color: str, approve_call=None, can_ask: bool = True,
                 show_answer=print_answer) -> bool:
     """
@@ -494,6 +527,8 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
                                 print_diff(event.content)
                             elif event.tool_name == "spawn_agent":
                                 print_worker_result(event.content)
+                            elif event.tool_name == "prove_fix":
+                                print_proof(event.content)
                             print_tool_result_summary(event.tool_name, event.content)
                         live.update(thinking())
 
@@ -508,6 +543,8 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
                     elif event.type == "answer":
                         live.stop()
                         show_answer(event.content, color)
+                        if proof.current.started and not proof.current.done:
+                            console.print("[bold yellow]🧪 Not proven:[/bold yellow] the failing test was not shown to pass.")
                         answered = True
 
                     elif event.type == "error":

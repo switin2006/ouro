@@ -24,7 +24,8 @@ PACKAGE = "ouro"
 
 # Web access would allow looking up the fix, questions have nobody to answer
 # them, and workers or code_exec would escape the accounting or the task's Python.
-DISABLED_TOOLS = "web_search,fetch_url,question_tool,spawn_agent,code_exec"
+# prove_fix is newer than the published results, which are from the plain loop.
+DISABLED_TOOLS = "web_search,fetch_url,question_tool,spawn_agent,code_exec,prove_fix"
 
 
 def docker(*args, check=True, timeout=None, data=None):

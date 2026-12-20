@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from ouro.utils import proof
 from ouro.utils.config import Config
 from ouro.utils.paths import project_id
 from ouro.utils.secure_fs import SecurityError, resolve_path
@@ -145,6 +146,10 @@ class Approvals:
     def allows(self, tool_name: str, args: dict) -> bool:
         if tool_name in FILE_TOOLS:
             return self.files
+        if tool_name == "prove_fix":
+            if args.get("stage") == "after":    # the command that was allowed for 'before'
+                return proof.current.started
+            return self._command(args) in self.commands
         return tool_name == "bash_tool" and self._command(args) in self.commands
 
     def always_means(self, tool_name: str) -> Optional[str]:

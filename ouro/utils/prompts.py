@@ -68,17 +68,30 @@ def project_notes() -> str:
     return text
 
 
-def get_system_prompt(persona: str = "default") -> dict:
+PROOF_RULES = (
+    "\n\nPROVING BUG FIXES\n"
+    "When you fix a bug, prove it with prove_fix: first a test that fails because of the bug (stage='before'), "
+    "then the fix, then the same test passing (stage='after'). Add the test to the project's existing tests, "
+    "or create a test file next to them. Afterwards run the other related tests too.\n"
+    "The test must check behavior. If that isn't possible here, such as for the look of a page, don't write a test "
+    "that only searches the source for your fix: fix it without a proof and say so in your summary."
+)
+
+
+def get_system_prompt(persona: str = "default", proof: bool = False) -> dict:
     """
     The system message for a persona, with the project's notes if it has any.
 
     Args:
         persona: One of 'coder', 'debugger', 'default'.
+        proof:   Add the rules for prove_fix.
 
     Returns:
         A message dict ready to be prepended to the conversation history.
     """
     content = PROMPT_TEMPLATES.get(persona, PROMPT_TEMPLATES["default"])
+    if proof:
+        content += PROOF_RULES
     notes = project_notes()
     if notes:
         content += (
