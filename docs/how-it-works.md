@@ -48,6 +48,10 @@ flowchart LR
 
 Ouro remembers which files the model has read in the conversation, and when. An edit to a file it never read, or that changed since, through a command, you or `/undo`, is refused before you're asked to approve it, and the model is told to read the file again. This stops edits based on a guess or an outdated copy. New files can always be created.
 
+## Permission modes and plan mode
+
+Every tool call passes one check before anything runs: deny rules, then the mode, then ask and allow rules from the settings files, then you. The main agent and subagents share it. In plan mode the model is only offered the reading tools and `exit_plan_mode`, and a change it calls anyway is refused. When you accept the plan, the mode changes and the same request goes on with the editing tools. Details: [Permissions](permissions.md).
+
 ## To-do list
 
 For work with several steps, the model keeps a checklist with `todo_write`. You see it in the terminal:
@@ -102,7 +106,8 @@ Tools are loaded automatically: drop a function decorated with `@tool` into `our
 ```
 ouro/                   The agent, installable with pip
 ├── cli.py              Terminal UI, commands and approval prompt
-├── session.py          /undo, "always allow" and saved conversations
+├── session.py          /undo, /rewind, "always allow" and saved conversations
+├── permissions.py      Permission modes and rules from settings files
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text

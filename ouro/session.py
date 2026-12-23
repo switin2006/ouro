@@ -125,6 +125,18 @@ class UndoHistory:
                 result["kept"].append(entry["name"])
         return result
 
+    def count(self) -> int:
+        """How many requests can be undone; a checkpoint for /rewind."""
+        return len(self._requests)
+
+    def undo_to(self, count: int) -> dict:
+        """Undo requests, newest first, until `count` are left. Returns what happened, as undo() does."""
+        total = {"restored": [], "deleted": [], "kept": []}
+        while len(self._requests) > count:
+            for key, names in self.undo().items():
+                total[key] += [n for n in names if n not in total[key]]
+        return total
+
 
 class Approvals:
     """

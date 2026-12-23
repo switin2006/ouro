@@ -34,8 +34,13 @@ Parallel tool calls (4) are set in code.
 | `ouro --workdir path/to/project` | Work on another folder |
 | `ouro --continue` (`-c`) | Go on with the last conversation in this folder |
 | `ouro -p "task"` | Do one task, print the answer and quit. Asks for approval if it runs in a terminal, otherwise refuses changes |
-| `ouro -p "task" --yes` | The same, but allows every file change and command. Only for projects you trust |
+| `ouro -p "task" --yes` | The same, but allows every file change and command (`bypass` mode). Only for projects you trust |
+| `ouro --mode plan` | Start in a permission mode: `default`, `accept-edits`, `plan` or `bypass`; see [Permissions](permissions.md) |
 | `ouro-logs` | List recent sessions; `ouro-logs latest --follow` watches the current one |
+
+## Permissions
+
+Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permissions](permissions.md).
 
 ## Commands
 
@@ -44,6 +49,10 @@ Parallel tool calls (4) are set in code.
 | `/help` | Show all commands |
 | `/tools` | List loaded tools |
 | `/undo` | Take back the file changes of the last request |
+| `/rewind` | Go back to before an earlier message: code, conversation or both |
+| `/mode [name]` | Show or switch the permission mode |
+| `Shift+Tab` | Switch between `default`, `accept-edits` and `plan` |
+| `/permissions` | Show the mode, your rules and the settings files |
 | `/approvals` | Show what you always allow; `/approvals clear` resets it |
 | `/clear` | Clear the conversation, including the saved copy |
 | `/cwd` | Show the working folder |

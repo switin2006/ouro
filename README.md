@@ -185,6 +185,8 @@ It has 14 tools: list, find, search, read, write and edit files; run commands an
 | `ouro --continue` | Go on with your last conversation in this folder |
 | `Ctrl+C` | Stop what Ouro is doing and keep the conversation |
 | `/undo` | Take back the file changes of the last request |
+| `/rewind` | Go back to before an earlier message: code, conversation or both |
+| `Shift+Tab` | Switch mode: `default` asks, `accept-edits` lets file changes through, `plan` only reads and proposes a plan |
 | `/approvals` | See or reset what you always allow |
 | `/tools`, `/help` | List the tools or all commands |
 | `/clear` | Start a fresh conversation |
@@ -194,6 +196,8 @@ It has 14 tools: list, find, search, read, write and edit files; run commands an
 
 - **You approve everything that matters.** File changes, commands and code ask first. Enter means no.
 - **"Always allow" stays narrow.** For a command it covers that exact command and nothing else, until you close Ouro.
+- **Your own rules** in `.ouro/settings.json`, such as `"allow": ["Bash(pytest*)"]` or `"deny": ["Edit(migrations/**)"]`. Deny always wins, and an allowed command can't carry a second one. [Permissions](docs/permissions.md)
+- **Plan first** with Shift+Tab: Ouro only reads, then shows a plan for you to accept or change.
 - **File tools stay in your project** and can't read `.env`, `.git` or other hidden files.
 - **Approved commands are not sandboxed** in the terminal. They can do anything your account can, so read them first.
 - **Your code goes to the model provider.** Ouro sends the files it reads to the provider you chose, so check that you're allowed to share them.
@@ -207,6 +211,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 | | |
 |---|---|
 | [How it works](docs/how-it-works.md) | The agent loop, memory, proofs, subagents, tools and code structure |
+| [Permissions](docs/permissions.md) | Modes, allow and deny rules, plan mode and rewind |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |
 | [GitHub helper](docs/github-helper.md) | From a labeled issue to a pull request: setup, safety and limits |
 | [Benchmark results](docs/results/README.md) | Scores, limits and raw data |

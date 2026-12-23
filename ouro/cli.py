@@ -81,6 +81,7 @@ except Exception:
 # ─────────────────────────────────────────────
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.styles import Style
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
@@ -98,12 +99,14 @@ from rich.rule import Rule
 from rich import box
 from rich.markup import escape
 
-from ouro import __version__
+from ouro import __version__, permissions
 from ouro.main import Agent, AgentEvent, Config
 from ouro.session import (
     Approvals, UndoHistory, forget_conversation, load_conversation, save_conversation,
 )
-from ouro.tool_registry import get_all_tool_schemas, set_approver, set_question_handler
+from ouro.tool_registry import (
+    get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
+)
 from ouro.utils import proof, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
 from ouro.utils.stop import stops
@@ -115,6 +118,8 @@ console = Console()
 
 prompt_style = Style.from_dict({
     "prompt": "#00d7ff bold",
+    "mode": "#f97316 bold",
+    "bottom-toolbar": "noreverse #9ca3af",
 })
 
 # ─────────────────────────────────────────────
@@ -141,6 +146,7 @@ TOOL_ICONS = {
     "fetch_url":        "🌍",
     "question_tool":    "❓",
     "todo_write":       "📝",
+    "exit_plan_mode":   "📋",
     "code_exec":        "🐍",
     "spawn_agent":      "🤖",
     "prove_fix":        "🧪",
@@ -158,6 +164,7 @@ def print_banner(tool_count: int = 0):
         Panel.fit(
             f"[bold white]Model:[/bold white] [dim]{Config.MODEL_ID}[/dim]   "
             f"[bold white]Tools:[/bold white] [dim]{tool_count or '?'} loaded[/dim]\n"
+            f"[bold white]Mode:[/bold white] [dim]{permissions.mode()}[/dim]   "
             f"[bold white]Workdir:[/bold white] [dim]{escape(os.getcwd())}[/dim]{notes}\n"
             f"[dim]Type [bold white]/help[/bold white] for commands  •  "
             f"[bold white]/tools[/bold white] to list tools  •  "
@@ -232,6 +239,10 @@ def print_help():
     table.add_row("/help",              "Show this help message")
     table.add_row("/tools",             "List all loaded tools with descriptions")
     table.add_row("/undo",              "Take back the file changes of the last request")
+    table.add_row("/rewind",            "Go back to an earlier message: code, conversation or both")
+    table.add_row("/mode [name]",       "Show or switch the permission mode: " + ", ".join(permissions.MODES))
+    table.add_row("Shift+Tab",          "Switch between default, accept-edits and plan mode")
+    table.add_row("/permissions",       "Show the mode, your rules and the settings files")
     table.add_row("/approvals",         "Show what you always allow; '/approvals clear' resets it")
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/cwd",               "Show current working directory")
@@ -418,6 +429,99 @@ def print_worker_result(raw: str) -> None:
     ))
 
 
+def ask_about_plan(plan: str):
+    """Show Ouro's plan and ask whether to carry it out. Returns (mode, feedback)."""
+    console.print(Panel(Markdown(plan), title=f"[bold {COLOR}]📋 Ouro's plan[/bold {COLOR}]",
+                        border_style=COLOR, padding=(1, 2)))
+    console.print("  [bold]a[/bold] = yes, and let file changes through   "
+                  "[bold]y[/bold] = yes, ask about each change   [bold]N[/bold] = no, keep planning")
+    try:
+        answer = console.input(f"  [bold {COLOR}]Carry out this plan? ❯ [/bold {COLOR}]").strip().lower()
+        if answer in ("a", "always"):
+            return "accept-edits", ""
+        if answer in ("y", "yes"):
+            return "default", ""
+        feedback = console.input(f"  [bold {COLOR}]What should change? ❯ [/bold {COLOR}]").strip()
+    except EOFError:            # Ctrl+C: stop, don't approve
+        return "plan", ""
+    return "plan", feedback
+
+
+def print_permissions() -> None:
+    current = permissions.settings()
+    console.print(f"[bold]Mode:[/bold] {permissions.mode()}  [dim]({permissions.DESCRIBE[permissions.mode()]})[/dim]")
+    for kind in ("deny", "ask", "allow"):
+        for rule in getattr(current, kind):
+            console.print(f"  {kind:5}  {escape(rule.text)}  [dim]{escape(rule.source)}[/dim]", highlight=False)
+    if not (current.deny or current.ask or current.allow):
+        console.print("  [dim]No rules.[/dim]")
+    for problem in current.problems:
+        console.print(f"  [yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
+    console.print("[dim]Settings files, later ones adding to earlier ones:[/dim]")
+    for path in permissions.settings_files():
+        console.print(f"  [dim]{'✓' if path.exists() else '·'} {escape(str(path))}[/dim]", highlight=False)
+
+
+def switch_mode(name: str) -> None:
+    if not name:
+        console.print(f"[bold]Mode:[/bold] {permissions.mode()}  [dim]({permissions.DESCRIBE[permissions.mode()]})[/dim]")
+        console.print(f"[dim]Modes: {', '.join(permissions.MODES)}. Shift+Tab switches too.[/dim]")
+        return
+    try:
+        permissions.set_mode(name)
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        return
+    console.print(f"[{COLOR}]✓ Mode: {name}[/{COLOR}] [dim]({permissions.DESCRIBE[name]})[/dim]")
+    if name == "bypass":
+        console.print("[yellow]Ouro now changes files and runs commands without asking. Only deny rules stop it.[/yellow]")
+
+
+def rewind(agent, checkpoints: list) -> str:
+    """
+    /rewind: go back to before an earlier message. Returns that message, to put
+    back in the input line, or "" if the conversation stayed as it was.
+    """
+    if not checkpoints:
+        console.print("[dim]Nothing to rewind to yet in this session.[/dim]")
+        return ""
+    shown = checkpoints[-9:]
+    console.print("[bold]Go back to before which message?[/bold]")
+    for n, point in enumerate(shown, 1):
+        console.print(f"  [bold]{n}[/bold]  {escape(_one_line(point['text'], 90))}", highlight=False)
+    try:
+        choice = console.input(f"  [bold {COLOR}]Number (Enter cancels) ❯ [/bold {COLOR}]").strip()
+        if not choice.isdigit() or not 1 <= int(choice) <= len(shown):
+            console.print("[dim]Nothing changed.[/dim]")
+            return ""
+        point = shown[int(choice) - 1]
+        console.print("  [bold]1[/bold] code and conversation   [bold]2[/bold] conversation only   [bold]3[/bold] code only")
+        what = console.input(f"  [bold {COLOR}]Rewind what? ❯ [/bold {COLOR}]").strip()
+    except EOFError:
+        return ""
+    if what not in ("1", "2", "3"):
+        console.print("[dim]Nothing changed.[/dim]")
+        return ""
+    del checkpoints[checkpoints.index(point):]
+    if what in ("1", "3"):
+        result = undo_history.undo_to(point["undo"])
+        for name in result["restored"]:
+            console.print(f"[green]✓ Restored {escape(name)}[/green]")
+        for name in result["deleted"]:
+            console.print(f"[green]✓ Removed {escape(name)}, which Ouro had created[/green]")
+        for name in result["kept"]:
+            console.print(f"[yellow]Left {escape(name)} alone: it was changed again since[/yellow]")
+        if not any(result.values()):
+            console.print("[dim]No file changes to take back.[/dim]")
+        console.print("[dim]Changes made by commands can't be taken back.[/dim]")
+    if what in ("1", "2"):
+        agent.memory.messages = agent.memory.messages[:point["messages"]]
+        save_conversation(agent.memory.messages[1:])
+        console.print("[dim]✓ The conversation is back to before that message. It's in the input line again.[/dim]")
+        return point["text"]
+    return ""
+
+
 def print_todos(raw: str) -> None:
     """The to-do list as a checklist: done items struck through, the current one bold."""
     try:
@@ -495,17 +599,20 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
 
         def approve(tool_name, args):
             with paused():
-                approved = approve_call(tool_name, args)
-            if approved:
-                undo_history.before_change(tool_name, args)
-            return approved
+                return approve_call(tool_name, args)
 
         def ask(questions):
             with paused():
                 return ask_questions(questions)
 
+        def plan(text):
+            with paused():
+                return ask_about_plan(text)
+
         set_approver(approve)
+        set_change_listener(undo_history.before_change)
         set_question_handler(ask if can_ask else None)
+        set_plan_handler(plan if can_ask else None)
 
         try:
             with ctrl_c_interrupts():
@@ -584,7 +691,7 @@ def continue_conversation(agent: Agent) -> bool:
     return True
 
 
-def run_once(task: str, allow_all: bool, resume: bool) -> int:
+def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
     """
     `ouro -p "task"`: do one task and quit. The answer goes to standard output
     and everything else to standard error, so scripts can use the answer.
@@ -594,9 +701,12 @@ def run_once(task: str, allow_all: bool, resume: bool) -> int:
     console = Console(stderr=True)
     can_ask = sys.stdin is not None and sys.stdin.isatty()
     refused = []
+    settings = permissions.start("bypass" if allow_all else mode)
+    for problem in settings.problems:
+        console.print(f"[yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
 
     def approve(tool_name, args):
-        if allow_all or approvals.allows(tool_name, args):
+        if approvals.allows(tool_name, args):
             return True
         if can_ask:
             return approve_tool_call(tool_name, args)
@@ -629,9 +739,12 @@ def run_once(task: str, allow_all: bool, resume: bool) -> int:
 #  Main Loop
 # ─────────────────────────────────────────────
 
-async def main_loop(resume: bool = False):
+async def main_loop(resume: bool = False, mode: str = None):
     all_schemas = get_all_tool_schemas(refresh=True)
+    settings = permissions.start(mode)
     print_banner(tool_count=len(all_schemas))
+    for problem in settings.problems:
+        console.print(f"[yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
     try:
         agent = Agent(stream=True)
     except Exception as e:
@@ -642,19 +755,36 @@ async def main_loop(resume: bool = False):
     if resume:
         continue_conversation(agent)
 
+    keys = KeyBindings()
+
+    @keys.add("s-tab")
+    def _(event):
+        permissions.next_mode()
+        event.app.invalidate()
+
+    def prompt_text():
+        current = permissions.mode()
+        badge = [("class:mode", f"{current} ")] if current != "default" else []
+        return [("class:prompt", f"\n[{datetime.now().strftime('%H:%M')}] "), *badge, ("class:prompt", "❯ ")]
+
+    def toolbar():
+        current = permissions.mode()
+        return f" {current}: {permissions.DESCRIBE[current]}  ·  shift+tab to change"
+
     session = PromptSession(
         history=InMemoryHistory(),
         auto_suggest=AutoSuggestFromHistory(),
+        key_bindings=keys,
+        bottom_toolbar=toolbar,
     )
+    checkpoints = []        # for /rewind: where each request of this session started
+    typed = ""              # put back in the input line after /rewind
 
 
     while True:
         try:
-            ts = datetime.now().strftime("%H:%M")
-            prompt_text = [
-                ("class:prompt", f"\n[{ts}] ❯ "),
-            ]
-            user_input = await session.prompt_async(prompt_text, style=prompt_style)
+            user_input = await session.prompt_async(prompt_text, style=prompt_style, default=typed)
+            typed = ""
             user_input = user_input.strip()
 
             if not user_input:
@@ -681,6 +811,18 @@ async def main_loop(resume: bool = False):
                 print_undo()
                 continue
 
+            if user_input.lower() == "/rewind":
+                typed = rewind(agent, checkpoints)
+                continue
+
+            if user_input.lower().split()[0] == "/mode":
+                switch_mode(user_input.split()[1].lower() if len(user_input.split()) > 1 else "")
+                continue
+
+            if user_input.lower() == "/permissions":
+                print_permissions()
+                continue
+
             if user_input.lower().split()[0] == "/approvals":
                 if user_input.lower().split()[1:] == ["clear"]:
                     approvals.clear()
@@ -699,6 +841,8 @@ async def main_loop(resume: bool = False):
 
             # ── Agent Chat ───────────────────────────────────────────
             console.print("")
+            checkpoints.append({"text": user_input, "messages": len(agent.memory.messages),
+                                "undo": undo_history.count()})
             run_request(agent, user_input, COLOR)
 
         except KeyboardInterrupt:
@@ -737,6 +881,11 @@ def parse_args():
         help="Run against this project directory instead of cwd.",
     )
     parser.add_argument(
+        "--mode",
+        choices=permissions.MODES,
+        help="Permission mode to start in (default: from your settings, else 'default').",
+    )
+    parser.add_argument(
         "--continue", "-c",
         dest="resume", action="store_true",
         help="Go on with the last conversation in this folder.",
@@ -766,8 +915,8 @@ def main_sync():
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
     if args.prompt is not None:
-        sys.exit(run_once(args.prompt, allow_all=args.yes, resume=args.resume))
-    asyncio.run(main_loop(resume=args.resume))
+        sys.exit(run_once(args.prompt, allow_all=args.yes, resume=args.resume, mode=args.mode))
+    asyncio.run(main_loop(resume=args.resume, mode=args.mode))
 
 if __name__ == "__main__":
     main_sync()

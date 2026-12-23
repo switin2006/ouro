@@ -27,3 +27,14 @@ def no_run_logs(monkeypatch):
 
     monkeypatch.setattr(Config, "RUN_LOG_DIR", "off")
     monkeypatch.setattr(Config, "SESSION_DIR", "off")
+
+
+@pytest.fixture(autouse=True)
+def default_permissions(monkeypatch, tmp_path_factory):
+    """Every test starts in default mode, without the user's own settings file."""
+    from ouro import permissions
+
+    monkeypatch.setattr(permissions, "DATA", tmp_path_factory.mktemp("no-home"))
+    permissions.set_mode("default")
+    yield
+    permissions.set_mode("default")
