@@ -21,6 +21,7 @@ TEST = "import shop\n\n\ndef test_total():\n    assert shop.total([1, 2]) == 3\n
 BEFORE = ("prove_fix", {"stage": "before", "command": "cd /work && " + COMMAND, "test_files": ["test_shop.py"]})
 AFTER = ("prove_fix", {"stage": "after"})
 WRITE_TEST = ("write_file", {"file_path": "test_shop.py", "content": TEST})
+READ = ("read_file", {"file_path": "shop.py"})      # edits need a read first
 FIX = ("edit_file", {"file_path": "shop.py", "old_text": "max(prices)", "new_text": "sum(prices)"})
 
 
@@ -46,7 +47,7 @@ def solve(tmp_path, *replies, setup="touch made-by-setup.txt", fails=False):
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"]
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "start"]):
         subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True)
-    (fake / "issue.json").write_text(json.dumps([say("debugger"), *replies]))
+    (fake / "issue.json").write_text(json.dumps(list(replies)))
     (tmp_path / "event.json").write_text(json.dumps({"issue": {"title": "Wrong total", "body": None}}))
     proc = subprocess.run(
         [sys.executable, ROOT / "helper/fix.py", "--repo", repo, "--event", tmp_path / "event.json",
@@ -59,7 +60,8 @@ def solve(tmp_path, *replies, setup="touch made-by-setup.txt", fails=False):
 
 
 def test_a_fix_with_a_proof(tmp_path):
-    report, patch, _ = solve(tmp_path, call(*WRITE_TEST), call(*BEFORE), call(*FIX), call(*AFTER), say("Fixed."))
+    report, patch, _ = solve(tmp_path, call(*WRITE_TEST), call(*BEFORE), call(*READ), call(*FIX), call(*AFTER),
+                             say("Fixed."))
     assert report["outcome"] == "fixed" and report["answer"] == "Fixed."
     assert report["proof"]["proven"] and report["proof"]["before"] == "assert 2 == 3"
     assert report["proof"]["command"] == COMMAND
@@ -68,7 +70,7 @@ def test_a_fix_with_a_proof(tmp_path):
 
 
 def test_a_test_without_prove_fix_still_becomes_a_proof(tmp_path):
-    report, _, _ = solve(tmp_path, call(*WRITE_TEST), call(*FIX), call(*FIX), say("Fixed."))
+    report, _, _ = solve(tmp_path, call(*WRITE_TEST), call(*READ), call(*FIX), call(*FIX), say("Fixed."))
     assert report["proof"]["proven"] and report["proof"]["command"] == "python -m pytest test_shop.py"
 
 

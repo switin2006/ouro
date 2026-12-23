@@ -1,5 +1,6 @@
 import os
 import json
+from ouro.utils import file_state
 from ouro.utils.schema_helper import tool
 from ouro.utils.secure_fs import resolve_path, SecurityError
 
@@ -9,8 +10,9 @@ def write_file(file_path: str, content: str) -> str:
     Writes content to a file. Returns a JSON string with write statistics.
 
     IMPORTANT:
-    1. This tool will OVERWRITE existing files.
-    2. Ensure parent directories are created automatically.
+    1. This tool OVERWRITES existing files. An existing file must have been read
+       first, and not changed since. To change part of a file, use edit_file.
+    2. Parent directories are created automatically.
     
     :param file_path: Relative path to the file (e.g., 'src/utils.py').
     :param content: The full text content to write.
@@ -52,6 +54,7 @@ def write_file(file_path: str, content: str) -> str:
     try:
         with open(resolved_path, 'w', encoding='utf-8') as f:
             f.write(content)
+        file_state.seen(resolved_path)
             
         # 5. Calculate Stats
         byte_size = len(content.encode('utf-8'))

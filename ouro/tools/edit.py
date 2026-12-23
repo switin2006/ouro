@@ -2,6 +2,7 @@ import difflib
 import json
 import os
 
+from ouro.utils import file_state
 from ouro.utils.schema_helper import tool
 from ouro.utils.secure_fs import resolve_path, SecurityError
 
@@ -15,7 +16,7 @@ def edit_file(file_path: str, old_text: str, new_text: str, replace_all: bool = 
     Returns a JSON string with the status and a unified diff.
 
     USAGE RULES:
-    1. Read the file first. old_text must match the file exactly, including indentation.
+    1. Read the file first: an edit to a file that wasn't read, or changed since, is refused. old_text must match the file exactly, including indentation.
     2. old_text must occur exactly once unless replace_all is true. Include
        surrounding lines to make it unique.
     3. To create a new file or rewrite a whole file, use write_file instead.
@@ -98,6 +99,7 @@ def edit_file(file_path: str, old_text: str, new_text: str, replace_all: bool = 
         diff = diff[:_MAX_DIFF_CHARS] + "\n...[diff truncated]"
 
     replaced = count if replace_all else 1
+    file_state.seen(full_path)
     result["status"] = "success"
     result["replacements"] = replaced
     result["diff"] = diff or "No changes made."

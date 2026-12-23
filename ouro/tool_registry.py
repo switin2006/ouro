@@ -187,6 +187,19 @@ def format_for_model(tool_name: str, raw: str, limit: int = None) -> str:
         text = "\n".join(lines) or "(no output)"
     return shorten(text, limit)
 
+def _unread(file_path) -> str:
+    """Why an edit to this file is refused before it runs, or ""."""
+    from ouro.utils import file_state
+    from ouro.utils.secure_fs import SecurityError, resolve_path
+
+    if not isinstance(file_path, str) or not file_path:
+        return ""
+    try:
+        return file_state.problem(resolve_path(file_path), file_path) or ""
+    except (SecurityError, OSError):
+        return ""       # the tool itself reports a bad path
+
+
 def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     """
     Safely executes a tool by name with the provided arguments.
@@ -202,6 +215,12 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     if tool_name not in tool_map:
         return f"Error: Tool '{tool_name}' not found. Please use one of the provided tools."
     
+    # Before anyone is asked: an edit to a file the model hasn't read can't be right.
+    if tool_name in ("edit_file", "write_file"):
+        refused = _unread(tool_args.get("file_path"))
+        if refused:
+            return json.dumps({"status": "failed", "error": refused, "output": refused})
+
     # Gate here so the orchestrator and workers share one check.
     # With no approver registered, these tools are refused.
     if tool_name in CONFIRM_TOOLS:

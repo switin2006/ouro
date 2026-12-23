@@ -2,6 +2,7 @@ import os
 import mimetypes
 import json
 from typing import Optional
+from ouro.utils import file_state
 from ouro.utils.schema_helper import tool
 from ouro.utils.secure_fs import resolve_path, SecurityError
 
@@ -130,6 +131,7 @@ def read_file(file_path: str, offset: int = 0, limit: int = DEFAULT_READ_LIMIT) 
 
         result["read_lines"] = len(formatted_lines)
         result["status"] = "success"
+        file_state.seen(resolved_path)
 
         # 5. Construct LLM Output
         llm_output = f"<file path='{file_path}'>\n" + "\n".join(formatted_lines) + "\n</file>"
