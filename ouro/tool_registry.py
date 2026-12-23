@@ -99,11 +99,34 @@ CONFIRM_TOOLS = {"write_file", "edit_file", "bash_tool", "code_exec", "prove_fix
 
 _approver = None
 _approval_lock = threading.Lock()   # one prompt at a time across parallel calls
+_change_listener = None
 
 def set_approver(approver: Callable[[str, dict], bool]) -> None:
     """Register the UI callback that asks the user to approve a tool call."""
     global _approver
     _approver = approver
+
+
+def set_change_listener(listener) -> None:
+    """Register a callback run right before any allowed change, however it was allowed (for /undo)."""
+    global _change_listener
+    _change_listener = listener
+
+
+_plan_handler = None
+
+def set_plan_handler(handler) -> None:
+    """Register the UI callback that shows a plan and asks whether to carry it out."""
+    global _plan_handler
+    _plan_handler = handler
+
+
+def ask_about_plan(plan: str):
+    """(mode to switch to, feedback) from the user, or None when nobody can answer."""
+    if _plan_handler is None:
+        return None
+    with _approval_lock:
+        return _plan_handler(plan)
 
 
 _question_handler = None
@@ -221,13 +244,19 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
         if refused:
             return json.dumps({"status": "failed", "error": refused, "output": refused})
 
-    # Gate here so the orchestrator and workers share one check.
-    # With no approver registered, these tools are refused.
-    if tool_name in CONFIRM_TOOLS:
+    # Gate here so the main agent and subagents share one check: the mode and
+    # the rules first (permissions.py), then the user. With no one to ask, it's a no.
+    from ouro import permissions
+    decision = permissions.decide(tool_name, tool_args if isinstance(tool_args, dict) else {})
+    if decision.action == "deny":
+        return json.dumps({"status": "failed", "error": decision.reason, "output": decision.reason})
+    if decision.action == "ask":
         with _approval_lock:
             approved = _approver is not None and _approver(tool_name, tool_args) is True
         if not approved:
             return json.dumps({"status": "failed", "error": "User rejected this tool call."})
+    if tool_name in CONFIRM_TOOLS and _change_listener is not None:
+        _change_listener(tool_name, tool_args)
 
     # 3. Get the function
     func = tool_map[tool_name]

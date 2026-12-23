@@ -19,7 +19,7 @@ RUNTIME = "ouro-eval-runtime"           # volume with a standalone Python and Ou
 RUNTIME_PYTHON = "/rt/venv/bin/python"
 
 # The only files of this repository a task container gets. Never eval/ or .env.
-AGENT_SOURCE = ("__init__.py", "main.py", "tool_registry.py", "agents", "tools", "utils")
+AGENT_SOURCE = ("__init__.py", "main.py", "tool_registry.py", "permissions.py", "agents", "tools", "utils")
 PACKAGE = "ouro"
 
 # Web access would allow looking up the fix, questions have nobody to answer
