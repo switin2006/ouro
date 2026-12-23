@@ -18,7 +18,7 @@ from ouro.agents.core import AgentCore
 from ouro.utils.config import AgentEvent, Config
 
 TYPES = ("general", "explore")
-NOT_FOR_WORKERS = frozenset({"spawn_agent", "prove_fix", "todo_write"})
+NOT_FOR_WORKERS = frozenset({"spawn_agent", "prove_fix", "todo_write", "exit_plan_mode"})
 READ_ONLY = frozenset({"read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"})
 
 

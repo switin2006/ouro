@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 from typing import Any, Dict, Generator, Optional
 
-from ouro import tool_registry
+from ouro import permissions, tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
 from ouro.utils import proof, todos
 from ouro.utils.config import AgentEvent, Config
@@ -156,7 +156,9 @@ class AgentCore:
             model_limit=Config.MODEL_CONTEXT_LIMIT,
             max_output=Config.MAX_OUTPUT_TOKENS,
         )
-        self.tools = tool_registry.get_agent_tool_schemas(exclude=self.excluded_tools, refresh=True)
+        self.all_tools = tool_registry.get_agent_tool_schemas(exclude=self.excluded_tools, refresh=True)
+        self._planning = None       # whether the prompt and tools are set up for plan mode
+        self._follow_mode(force=True)
         self.max_turns = max_turns or self.default_max_turns
         self.session_usage = Usage()
         self.runlog = RunLog.create(self.label) if log else RunLog.disabled()
@@ -304,11 +306,25 @@ class AgentCore:
     @property
     def proves(self) -> bool:
         """Whether this agent can prove bug fixes (see utils/proof.py)."""
-        return any(t["function"]["name"] == "prove_fix" for t in self.tools)
+        return any(t["function"]["name"] == "prove_fix" for t in self.all_tools)
 
     @property
     def keeps_todos(self) -> bool:
-        return any(t["function"]["name"] == "todo_write" for t in self.tools)
+        return any(t["function"]["name"] == "todo_write" for t in self.all_tools)
+
+    def _follow_mode(self, force: bool = False) -> None:
+        """
+        Offer the tools and prompt that fit the permission mode. Called before
+        every model call: accepting a plan ends plan mode half-way through a request.
+        """
+        planning = permissions.mode() == "plan"
+        if planning == self._planning and not force:
+            return
+        self._planning = planning
+        hidden = permissions.CHANGE_TOOLS if planning else {"exit_plan_mode"}
+        self.tools = [t for t in self.all_tools if t["function"]["name"] not in hidden]
+        self.system_prompt = get_system_prompt(self.role, proof=self.proves, plan=planning and self.role == "main")
+        self.memory.set_system_prompt(self.system_prompt)
 
     def _hold_for_proof(self, tool_calls_data: list) -> bool:
         """
@@ -316,7 +332,7 @@ class AgentCore:
         yet. The model sends it again if it isn't a bug fix. Returns True if it
         did; that happens once per request.
         """
-        if not self.proves or proof.current.started:
+        if not self.proves or proof.current.started or permissions.mode() == "plan":
             return False
         if any(tc["name"] == "prove_fix" for tc in tool_calls_data):
             return False
@@ -379,9 +395,7 @@ class AgentCore:
         """
         usage = Usage()
         start = time.time()
-        # AGENTS.md may have changed since the last request.
-        self.system_prompt = get_system_prompt(self.role, proof=self.proves)
-        self.memory.set_system_prompt(self.system_prompt)
+        self._follow_mode(force=True)      # AGENTS.md or the mode may have changed since the last request
         self.runlog.event("request", content=user_input)
         try:
             yield from self._run(user_input, usage)
@@ -410,6 +424,7 @@ class AgentCore:
         for turn in range(1, self.max_turns + 1):
             if stops() != stops_before:     # a worker whose request was stopped
                 raise Stopped()
+            self._follow_mode()
             try:
                 if note:
                     reminder = [{"role": "user", "content": note}]
@@ -558,5 +573,6 @@ class AgentCore:
     def clear_memory(self) -> None:
         """Reset conversation history and re-scan tools from disk."""
         self.memory.clear()
-        self.tools = tool_registry.get_agent_tool_schemas(exclude=self.excluded_tools, refresh=True)
+        self.all_tools = tool_registry.get_agent_tool_schemas(exclude=self.excluded_tools, refresh=True)
+        self._follow_mode(force=True)
         self.runlog.event("clear")

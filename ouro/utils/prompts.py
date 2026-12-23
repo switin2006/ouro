@@ -80,13 +80,23 @@ PROOF_RULES = (
 )
 
 
-def get_system_prompt(role: str = "main", proof: bool = False) -> dict:
+PLAN_RULES = (
+    "\n\nPLAN MODE IS ON\n"
+    "The user wants a plan before anything changes. Explore with the read and search tools (and explore subagents for "
+    "wide searches), then call exit_plan_mode with a concrete plan: what you'll change in which files, in what order, "
+    "and how you'll check it. You can't change files or run commands until the user accepts the plan. "
+    "If the request is only a question, just answer it."
+)
+
+
+def get_system_prompt(role: str = "main", proof: bool = False, plan: bool = False) -> dict:
     """
     The system message for a role, with the project's notes if it has any.
 
     Args:
         role:    'main', or a subagent's type: 'general' or 'explore'.
         proof:   Add the rules for prove_fix.
+        plan:    Plan mode is on.
 
     Returns:
         A message dict ready to be prepended to the conversation history.
@@ -94,6 +104,8 @@ def get_system_prompt(role: str = "main", proof: bool = False) -> dict:
     content = PROMPT_TEMPLATES[role]
     if proof:
         content += PROOF_RULES
+    if plan:
+        content += PLAN_RULES
     notes = project_notes()
     if notes:
         content += (
