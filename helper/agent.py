@@ -12,7 +12,6 @@ import traceback
 if os.environ.get("OURO_SANDBOX") != "1" or not os.path.exists("/.dockerenv"):
     sys.exit("agent.py only runs inside a container started by fix.py")
 
-from ouro.agents.router import route_persona  # noqa: E402
 from ouro.main import Agent  # noqa: E402
 from ouro.tool_registry import set_approver  # noqa: E402
 from ouro.utils import proof  # noqa: E402
@@ -26,8 +25,7 @@ def main():
         with open(TASK, encoding="utf-8") as f:
             task = f.read()
         set_approver(lambda name, args: True)
-        persona, _ = route_persona(task)
-        agent = Agent(persona="debugger" if persona == "debugger" else "coder")
+        agent = Agent()
         for event in agent.chat(task):
             if event.type == "tool_call":
                 print(event.tool_name, " ".join(str(event.tool_args).split())[:150], flush=True)

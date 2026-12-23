@@ -1,5 +1,6 @@
 """Tests for proving bug fixes: what counts as a proof, and what doesn't."""
 import json
+import os
 import sys
 from types import SimpleNamespace as NS
 
@@ -9,7 +10,7 @@ from ouro import cli, main
 from ouro.agents.worker import WorkerAgent
 from ouro.session import Approvals
 from ouro.tools.prove_fix import prove_fix
-from ouro.utils import proof
+from ouro.utils import file_state, proof
 from ouro.utils.config import Config
 
 COMMAND = f'"{sys.executable}" check_test.py'
@@ -131,7 +132,7 @@ BEFORE = ("prove_fix", {"stage": "before", "command": COMMAND, "test_files": ["c
 AFTER = ("prove_fix", {"stage": "after"})
 
 
-def run(monkeypatch, replies, persona="debugger", allow=lambda name, args: True):
+def run(monkeypatch, replies, allow=lambda name, args: True):
     sent, replies = [], list(replies)
 
     def create(**kwargs):
@@ -139,7 +140,8 @@ def run(monkeypatch, replies, persona="debugger", allow=lambda name, args: True)
         return replies.pop(0)
 
     monkeypatch.setattr("ouro.tool_registry._approver", allow)
-    agent = main.Agent(client=NS(chat=NS(completions=NS(create=create))), log=False, persona=persona)
+    agent = main.Agent(client=NS(chat=NS(completions=NS(create=create))), log=False)
+    file_state.seen(os.path.abspath("code.py"))       # as if the model had read it
     events = list(agent.chat("fix it"))
     return events, sent
 
@@ -155,11 +157,6 @@ def test_the_fix_waits_for_a_failing_test(monkeypatch, project):
 
 def test_it_waits_only_once(monkeypatch, project):
     run(monkeypatch, [reply(None, EDIT), reply(None, EDIT), reply("not testable")])
-    assert "x * 2" in (project / "code.py").read_text()
-
-
-def test_other_personas_are_not_held_back(monkeypatch, project):
-    run(monkeypatch, [reply(None, EDIT), reply("done")], persona="coder")
     assert "x * 2" in (project / "code.py").read_text()
 
 

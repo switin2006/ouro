@@ -1,101 +1,61 @@
 import json
-from typing import Optional
+from typing import Literal
+
 from ouro.utils.schema_helper import tool
 
 
 @tool
-def spawn_agent(
-    task: str,
-    persona: str,
-    context: str = "",
-) -> str:
+def spawn_agent(task: str, agent_type: Literal["explore", "general"] = "explore", context: str = "") -> str:
     """
-    Spawns an isolated worker agent to complete a specific subtask autonomously.
-    The worker runs its own full agentic loop (with tools) and returns the result.
+    Starts a subagent for a self-contained part of the work. It has its own
+    conversation, so its tool calls don't fill yours; only its final answer comes back.
 
-    Use this tool when you are acting as an ORCHESTRATOR delegating parallel or
-    specialized subtasks to worker agents.
+    TYPES:
+    - explore: searches and reads, never changes anything. Use it to find where
+      something is handled, how a part of the code works, or which files a change
+      would touch, when that takes many searches.
+    - general: can also edit files and run commands. Use it for an independent
+      side task, such as writing tests for a module that is already done.
 
-    USAGE RULES:
-    1. Only use when the subtask is INDEPENDENT — the worker has its own memory
-       and cannot share state with you or other workers.
-    2. Provide specific, self-contained task descriptions. Include all needed
-       context in the 'context' parameter since the worker starts fresh.
-    3. Workers CANNOT spawn further workers (prevents infinite recursion).
-    4. Good use cases:
-       - "Search for X and summarize findings" (independent research)
-       - "Read file Y and audit for security issues" (independent analysis)
-       - "Write tests for module Z" (independent after code is written)
-    5. Bad use cases:
-       - Tasks that depend on another worker's live output (use sequential calls)
-       - Simple single-tool tasks (just call the tool directly instead)
+    RULES:
+    1. The subagent starts with no memory of this conversation. Put everything it
+       needs in task and context, and say exactly what it should report back.
+    2. Several explore agents can run at once: call spawn_agent several times in one step.
+    3. Don't use it for a single search or read; call that tool yourself.
 
-    :param task: Clear, self-contained description of the subtask.
-    :param persona: Worker persona: 'coder' | 'debugger' | 'default'.
-    :param context: Background information to inject at the start of the worker's
-                    session (file contents, previous results, constraints, etc.).
+    :param task: A clear, self-contained description of the task and what to report back.
+    :param agent_type: 'explore' (read-only, the default) or 'general' (can change files).
+    :param context: Background it needs: file names, earlier findings, constraints.
     """
-    result = {
-        "status":         "failed",
-        "task":           task,
-        "worker_persona": persona,
-        "answer":         "",
-        "tool_calls_made": 0,
-        "error":          None,
-        "output":         "",
-    }
+    result = {"status": "failed", "task": task, "agent_type": agent_type, "answer": "",
+              "tool_calls_made": 0, "error": None, "output": ""}
 
-    # Lazy import inside function body — CRITICAL to avoid circular imports.
-    # tool_registry loads spawn_agent.py at startup; if we imported WorkerAgent
-    # at the top level, it would trigger tool_registry again before it finishes
-    # initialising → AttributeError. The lazy import runs only when this
-    # function is actually called at runtime, by which time everything is ready.
-    try:
-        from ouro.agents.worker import WorkerAgent
-    except ImportError as e:
-        result["error"]  = f"Failed to import WorkerAgent: {e}"
-        result["output"] = result["error"]
+    def fail(message: str) -> str:
+        result["error"] = result["output"] = message
         return json.dumps(result)
 
     if not task or not task.strip():
-        result["error"]  = "'task' cannot be empty."
-        result["output"] = result["error"]
-        return json.dumps(result)
-
-    valid_personas = {"coder", "debugger", "default"}
-    if persona not in valid_personas:
-        result["error"]  = f"Invalid persona '{persona}'. Choose: {', '.join(valid_personas)}."
-        result["output"] = result["error"]
-        return json.dumps(result)
+        return fail("'task' cannot be empty.")
+    # Imported here: the tool registry loads this module while ouro.agents is still loading.
+    from ouro.agents.worker import TYPES, WorkerAgent
+    if agent_type not in TYPES:
+        return fail(f"Unknown agent_type {agent_type!r}. Choose: {', '.join(TYPES)}.")
 
     try:
-        worker       = WorkerAgent(persona=persona)
-        tool_calls   = 0
-        final_answer = ""
-        error_msg    = ""
-
+        worker = WorkerAgent(agent_type=agent_type)
+        tool_calls, answer, error = 0, "", ""
         for event in worker.chat(task.strip(), context=context):
             if event.type == "tool_call":
                 tool_calls += 1
             elif event.type == "answer":
-                final_answer = event.content
+                answer = event.content
             elif event.type == "error":
-                error_msg = event.content
-
-        if error_msg and not final_answer:
-            result["error"]  = error_msg
-            result["output"] = f"Worker [{persona}] failed: {error_msg}"
-        else:
-            result["status"]          = "success"
-            result["answer"]          = final_answer
-            result["tool_calls_made"] = tool_calls
-            result["output"] = (
-                f"Worker [{persona}] completed task in {tool_calls} tool call(s).\n\n"
-                f"RESULT:\n{final_answer}"
-            )
-
+                error = event.content
     except Exception as e:
-        result["error"]  = str(e)
-        result["output"] = f"Worker [{persona}] crashed: {str(e)}"
+        return fail(f"The {agent_type} agent crashed: {e}")
 
+    if error and not answer:
+        return fail(f"The {agent_type} agent failed: {error}")
+    result.update(status="success", answer=answer, tool_calls_made=tool_calls,
+                  output=f"The {agent_type} agent finished after {tool_calls} tool call(s).\n\nITS ANSWER:\n{answer}")
     return json.dumps(result)

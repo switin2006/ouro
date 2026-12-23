@@ -18,7 +18,6 @@ import argparse
 import signal
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Optional
 
 
 # ─────────────────────────────────────────────
@@ -101,14 +100,13 @@ from rich.markup import escape
 
 from ouro import __version__
 from ouro.main import Agent, AgentEvent, Config
-from ouro.agents.router import route_persona
 from ouro.session import (
     Approvals, UndoHistory, forget_conversation, load_conversation, save_conversation,
 )
 from ouro.tool_registry import get_all_tool_schemas, set_approver, set_question_handler
-from ouro.utils import proof
+from ouro.utils import proof, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
-from ouro.utils.stop import stops, wait_for
+from ouro.utils.stop import stops
 
 # ─────────────────────────────────────────────
 #  Console & Style
@@ -142,31 +140,23 @@ TOOL_ICONS = {
     "web_search":       "🌐",
     "fetch_url":        "🌍",
     "question_tool":    "❓",
-    "plan":             "🗺️ ",
+    "todo_write":       "📝",
     "code_exec":        "🐍",
     "spawn_agent":      "🤖",
     "prove_fix":        "🧪",
 }
 
-PERSONA_COLORS = {
-    "coder":    "#a78bfa",   # purple
-    "debugger": "#f97316",   # orange
-    "default":  "#22d3ee",   # cyan
-}
-
-def _persona_color(persona: str) -> str:
-    return PERSONA_COLORS.get(persona, "#22d3ee")
+COLOR = "#f97316"           # Ouro's orange
+SUBAGENT_COLORS = {"explore": "#22d3ee", "general": "#a78bfa"}
 
 
-def print_banner(persona: str, tool_count: int = 0, auto_routed: bool = False):
-    color = _persona_color(persona)
+def print_banner(tool_count: int = 0):
+    color = COLOR
     console.print(f"[bold {color}]{BANNER}[/bold {color}]")
     notes = f"   [bold white]Notes:[/bold white] [dim]{NOTES_FILE}[/dim]" if project_notes() else ""
-    route_note = "  [dim](auto-routed)[/dim]" if auto_routed else ""
     console.print(
         Panel.fit(
             f"[bold white]Model:[/bold white] [dim]{Config.MODEL_ID}[/dim]   "
-            f"[bold white]Persona:[/bold white] [{color}]{persona.upper()}[/{color}]{route_note}   "
             f"[bold white]Tools:[/bold white] [dim]{tool_count or '?'} loaded[/dim]\n"
             f"[bold white]Workdir:[/bold white] [dim]{escape(os.getcwd())}[/dim]{notes}\n"
             f"[dim]Type [bold white]/help[/bold white] for commands  •  "
@@ -188,6 +178,8 @@ def print_tool_call(tool_name: str, args: dict):
     icon = TOOL_ICONS.get(tool_name, "🔩")
     if tool_name == "prove_fix" and args.get("stage") == "after":
         args = {"stage": "after"}       # it always repeats the first command
+    if tool_name == "todo_write":
+        args = {}                       # the list itself is shown next
     args_preview = ", ".join(
         f"[dim]{k}[/dim]=[cyan]{escape(_one_line(v))}[/cyan]"
         for k, v in args.items()
@@ -242,7 +234,6 @@ def print_help():
     table.add_row("/undo",              "Take back the file changes of the last request")
     table.add_row("/approvals",         "Show what you always allow; '/approvals clear' resets it")
     table.add_row("/clear",             "Clear conversation history")
-    table.add_row("/persona <name>",    "Switch persona: coder | debugger | default")
     table.add_row("/cwd",               "Show current working directory")
     table.add_row("Ctrl+C",             "Stop what Ouro is doing and keep the conversation")
     table.add_row("exit / quit",        "Exit Ouro; 'ouro --continue' picks the conversation up again")
@@ -418,13 +409,28 @@ def print_worker_result(raw: str) -> None:
         return
     if result.get("status") != "success":
         return
-    persona, answer = result.get("worker_persona", "?"), result.get("answer", "")
-    color = _persona_color(persona)
+    kind, answer = result.get("agent_type", "?"), result.get("answer", "")
+    color = SUBAGENT_COLORS.get(kind, COLOR)
     console.print(Panel(
         Text(answer[:400] + "..." if len(answer) > 400 else answer),
-        title=f"[bold {color}]🤖 Worker [{persona.upper()}]  {result.get('tool_calls_made', 0)} tool calls[/bold {color}]",
+        title=f"[bold {color}]🤖 {kind} agent  {result.get('tool_calls_made', 0)} tool calls[/bold {color}]",
         border_style=color, padding=(0, 1),
     ))
+
+
+def print_todos(raw: str) -> None:
+    """The to-do list as a checklist: done items struck through, the current one bold."""
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        return
+    if result.get("status") != "success":
+        return
+    styles = {"completed": "dim strike", "in_progress": "bold", "pending": ""}
+    for item in result.get("todos", []):
+        console.print(Text.assemble(
+            "    ", (todos.MARKS[item["status"]] + " ", "green" if item["status"] == "completed" else COLOR),
+            (item["content"], styles[item["status"]])), highlight=False)
 
 
 def print_diff(raw: str) -> None:
@@ -529,6 +535,8 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
                                 print_worker_result(event.content)
                             elif event.tool_name == "prove_fix":
                                 print_proof(event.content)
+                            elif event.tool_name == "todo_write":
+                                print_todos(event.content)
                             print_tool_result_summary(event.tool_name, event.content)
                         live.update(thinking())
 
@@ -576,7 +584,7 @@ def continue_conversation(agent: Agent) -> bool:
     return True
 
 
-def run_once(task: str, persona: str, allow_all: bool, resume: bool) -> int:
+def run_once(task: str, allow_all: bool, resume: bool) -> int:
     """
     `ouro -p "task"`: do one task and quit. The answer goes to standard output
     and everything else to standard error, so scripts can use the answer.
@@ -597,9 +605,7 @@ def run_once(task: str, persona: str, allow_all: bool, resume: bool) -> int:
 
     try:
         with ctrl_c_interrupts():
-            if persona == "auto":
-                persona, _ = wait_for(lambda: route_persona(task))
-            agent = Agent(persona=persona, stream=True)
+            agent = Agent(stream=True)
     except KeyboardInterrupt:
         return 130
     except Exception as e:
@@ -609,7 +615,7 @@ def run_once(task: str, persona: str, allow_all: bool, resume: bool) -> int:
         continue_conversation(agent)
 
     stopped = stops()
-    answered = run_request(agent, task, _persona_color(persona), approve_call=approve, can_ask=can_ask,
+    answered = run_request(agent, task, COLOR, approve_call=approve, can_ask=can_ask,
                            show_answer=lambda text, color: print(text, flush=True))
     if refused:
         console.print("[yellow]Ouro needed to change files or run commands, and nobody was there to allow it. "
@@ -623,26 +629,15 @@ def run_once(task: str, persona: str, allow_all: bool, resume: bool) -> int:
 #  Main Loop
 # ─────────────────────────────────────────────
 
-async def main_loop(persona: str = "auto", resume: bool = False):
-    all_schemas   = get_all_tool_schemas(refresh=True)
-    tool_count    = len(all_schemas)
-    auto_mode     = (persona == "auto")
-    current_persona = "coder" if auto_mode else persona
-
-    print_banner(current_persona, tool_count=tool_count)
-
-
-
-    agent: Optional[Agent] = None
-    if not auto_mode or resume:
-        try:
-            agent = Agent(persona=current_persona, stream=True)
-        except Exception as e:
-            console.print(f"[bold red]Initialization Error:[/bold red] {e}")
-            console.print(
-                f"[dim]Ouro reads its settings from {ENV_FILE}[/dim]"
-            )
-            return
+async def main_loop(resume: bool = False):
+    all_schemas = get_all_tool_schemas(refresh=True)
+    print_banner(tool_count=len(all_schemas))
+    try:
+        agent = Agent(stream=True)
+    except Exception as e:
+        console.print(f"[bold red]Initialization Error:[/bold red] {e}")
+        console.print(f"[dim]Ouro reads its settings from {ENV_FILE}[/dim]")
+        return
 
     if resume:
         continue_conversation(agent)
@@ -679,7 +674,7 @@ async def main_loop(persona: str = "auto", resume: bool = False):
                 continue
 
             if user_input.lower() == "/tools":
-                print_tools_table(agent.tools if agent else all_schemas)
+                print_tools_table(agent.tools)
                 continue
 
             if user_input.lower() == "/undo":
@@ -695,72 +690,16 @@ async def main_loop(persona: str = "auto", resume: bool = False):
                 continue
 
             if user_input.lower() == "/clear":
-                if agent:
-                    agent.clear_memory()
+                agent.clear_memory()
                 forget_conversation()
                 console.print("[dim]✓ Conversation history cleared.[/dim]")
                 continue
 
 
 
-            if user_input.lower().startswith("/persona"):
-                parts = user_input.split()
-                if len(parts) < 2:
-                    console.print("[yellow]Usage: /persona <coder|debugger|default>[/yellow]")
-                    continue
-                new_persona = parts[1].lower()
-                if new_persona not in ("coder", "debugger", "default"):
-                    console.print(f"[red]Unknown persona '{new_persona}'. Choose: coder, debugger, default[/red]")
-                    continue
-                try:
-                    if agent is None:
-                        agent = Agent(persona=new_persona, stream=True)
-                    else:
-                        agent.set_persona(new_persona)
-                    current_persona = new_persona
-                    auto_mode = False
-                    color = _persona_color(new_persona)
-                    console.print(f"[{color}]✓ Switched to persona: {new_persona.upper()}[/{color}]")
-                except Exception as e:
-                    console.print(f"[red]Failed to switch persona: {e}[/red]")
-                continue
-
-            # ── Auto-routing: pick a persona for every message ────
-            if auto_mode:
-                with Live(
-                    Spinner("dots2", text=" [dim]Routing...[/dim]"),
-                    refresh_per_second=10,
-                    transient=True,
-                ):
-                    with ctrl_c_interrupts():
-                        routed, route_method = wait_for(lambda: route_persona(user_input))
-                if agent is None or routed != current_persona:
-                    color = _persona_color(routed)
-                    method_badge = (
-                        "[dim cyan][llm][/dim cyan]"          if route_method == "llm"
-                        else "[dim yellow][cache][/dim yellow]" if route_method == "cache"
-                        else "[dim red][fallback][/dim red]"
-                    )
-                    console.print(
-                        f"[dim]→ [{color}]{routed.upper()}[/{color}] persona  {method_badge}[/dim]"
-                    )
-                current_persona = routed
-                if agent is not None:
-                    agent.set_persona(current_persona)
-
-            if agent is None:
-                try:
-                    agent = Agent(persona=current_persona, stream=True)
-                except Exception as e:
-                    console.print(f"[bold red]Initialization Error:[/bold red] {e}")
-                    console.print(
-                        f"[dim]Ouro reads its settings from {ENV_FILE}[/dim]"
-                    )
-                    continue
-
             # ── Agent Chat ───────────────────────────────────────────
             console.print("")
-            run_request(agent, user_input, _persona_color(current_persona))
+            run_request(agent, user_input, COLOR)
 
         except KeyboardInterrupt:
             console.print("\n[dim](Use 'exit' to quit)[/dim]")
@@ -784,16 +723,10 @@ def parse_args():
             "Examples:\n"
             "  ouro                              # use current directory\n"
             "  ouro --workdir D:\\my-project     # operate on another project\n"
-            "  ouro -C ..\\other-repo --persona coder\n"
+            "  ouro -C ..\\other-repo\n"
             "  ouro --continue                   # go on with the last conversation here\n"
             "  ouro -p \"explain this project\"   # do one task and quit\n"
             "  ouro -p \"fix the tests\" --yes    # the same, without asking for approval\n"
-            "\n"
-            "Personas:\n"
-            "  --persona auto     # routes per message (default)\n"
-            "  --persona coder    # always coder\n"
-            "  --persona debugger # always debugger\n"
-            "  --persona default  # always default\n"
         ),
     )
     # NOTE: --workdir / -C is intentionally re-declared here so it shows up
@@ -802,12 +735,6 @@ def parse_args():
         "--workdir", "-C",
         metavar="DIR",
         help="Run against this project directory instead of cwd.",
-    )
-    parser.add_argument(
-        "--persona",
-        choices=["auto", "coder", "debugger", "default"],
-        default="auto",
-        help="Agent persona (default: auto — routes per message)",
     )
     parser.add_argument(
         "--continue", "-c",
@@ -839,8 +766,8 @@ def main_sync():
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
     if args.prompt is not None:
-        sys.exit(run_once(args.prompt, args.persona, allow_all=args.yes, resume=args.resume))
-    asyncio.run(main_loop(persona=args.persona, resume=args.resume))
+        sys.exit(run_once(args.prompt, allow_all=args.yes, resume=args.resume))
+    asyncio.run(main_loop(resume=args.resume))
 
 if __name__ == "__main__":
     main_sync()

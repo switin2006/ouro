@@ -14,13 +14,13 @@ flowchart TD
 ```
 
 - The loop ends when the model replies without tool calls.
-- **Step limit:** the main agent gets 60 model calls per request and workers 30 (both configurable). At the limit, Ouro asks the model for a summary of what it did and what is left, instead of stopping silently.
+- **Step limit:** the main agent gets 60 model calls per request and subagents 30 (both configurable). At the limit, Ouro asks the model for a summary of what it did and what is left, instead of stopping silently.
 - **Readable tool output:** tools return JSON for the terminal display, but the model gets plain text. Output longer than 12,000 characters keeps its start and end, with a note on what was cut.
 - **Memory:** your latest request is always kept, and a tool call is never separated from its result. When the window fills up, older steps are shortened first (their output becomes a one-line note), and only then dropped.
 - **Live replies:** the CLI streams the model's reply. If the connection drops half-way, Ouro discards the partial text and asks again.
-- **Stopping:** Ctrl+C ends the request, including running commands, everything they started, and workers. Unfinished tool calls are marked as stopped, so the conversation stays valid and you can go on.
+- **Stopping:** Ctrl+C ends the request, including running commands, everything they started, and subagents. Unfinished tool calls are marked as stopped, so the conversation stays valid and you can go on.
 - **Commands:** they get no keyboard input, so one that asks a question fails instead of waiting forever. When the time limit is reached, the command and everything it started are ended.
-- **Project notes:** if the project has an `AGENTS.md`, its first 8,000 characters are added to the prompt of every request, for workers too. Your own request comes first. The notes can't skip approvals.
+- **Project notes:** if the project has an `AGENTS.md`, its first 8,000 characters are added to the prompt of every request, for subagents too. Your own request comes first. The notes can't skip approvals.
 - **Saved conversations:** after each request the conversation is saved in `sessions/`, next to your `.env` file, one per project. `ouro --continue` loads it; `/clear` deletes it. `/undo` and "always allow" don't carry over. Set `OURO_SESSION_DIR=off` to save nothing.
 - **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
 - **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
@@ -39,40 +39,42 @@ flowchart LR
 
 - `prove_fix` runs the test before and after the fix and compares the test files. The result comes from these runs, not from the model.
 - **What isn't accepted:** a test that passes before the fix, a command that didn't run any test, commands with pipes (they hide whether a test failed), and a test that changed after it failed.
-- **When it applies:** with the `debugger` persona, which Ouro picks for bug reports, the first change to existing code is held back once until there is a failing test. Text, HTML and CSS files are never held back. If the bug can't be tested, the model sends the change again and says so. Other personas can use the tool as well.
+- **When it applies:** in every request, the first change to existing code is held back once until there is a failing test. If the change isn't a bug fix, such as a new feature, or the bug can't be tested, the model sends the change again and it goes through. Text, HTML and CSS files and tests are never held back.
 - **One approval covers both runs**, because the command is the same.
 - **What it shows:** this test failed and now passes. It doesn't show that the test covers the whole bug or that nothing else broke, so read the test, and run your full test suite. Files changed by shell commands aren't listed on the card.
 - Set `OURO_DISABLED_TOOLS=prove_fix` to turn it off. The published benchmark results were made before it existed, and the benchmark keeps it off.
 
-## Workers
+## Reading before editing
+
+Ouro remembers which files the model has read in the conversation, and when. An edit to a file it never read, or that changed since, through a command, you or `/undo`, is refused before you're asked to approve it, and the model is told to read the file again. This stops edits based on a guess or an outdated copy. New files can always be created.
+
+## To-do list
+
+For work with several steps, the model keeps a checklist with `todo_write`. You see it in the terminal:
+
+```
+    ☑ Find where invoices are dated
+    ◉ Fix the December rollover
+    ☐ Add a test for December
+```
+
+The model sends the whole list each time and keeps one item in progress. If it tries to finish while items it set in this request are still open, it's reminded once.
+
+## Subagents
 
 ```mermaid
 flowchart LR
     O[Main agent] -->|task + context| S[spawn_agent]
-    S --> W1[Worker: coder]
-    S --> W2[Worker: debugger]
-    S --> W3[Worker: default]
-    W1 -->|result| O
-    W2 -->|result| O
-    W3 -->|result| O
+    S --> E[explore: search and read]
+    S --> G[general: can also edit and run]
+    E -->|answer| O
+    G -->|answer| O
 ```
 
-- Workers run the **same loop** as the main agent, with fresh memory and only the `context` the main agent passes them.
-- Workers have every tool except `spawn_agent` and `prove_fix`, so they **can't spawn more workers**.
-- Up to 4 tool calls, including workers, run **in parallel**. When one of them needs your approval, they run one after another.
-- A worker's tool calls go through the **same approval check** as the main agent's.
-
-## Personas
-
-| Persona | Best for | Focus |
-|---|---|---|
-| **coder** | Building features and refactoring | Matches project conventions, updates and runs tests |
-| **debugger** | Fixing bugs and tracing failures | Evidence first: reproduce, fix the root cause, verify |
-| **default** | Questions and research | Reads the code or looks things up, then summarizes |
-
-All personas share one working method: explore before changing anything, reproduce bugs, make the smallest change, verify with tests, and finish with a short summary. Each persona adds a short focus section on top.
-
-By default every message is routed to a persona by a small classifier call, with a keyword fallback if that fails. Switching persona keeps the conversation. Use `--persona` to choose one yourself.
+- There is **one main agent** with one prompt. It hands self-contained parts of the work to subagents, which run the **same loop** with fresh memory and only the `context` the main agent passes them. Only their final answer comes back, so their searching doesn't fill the main agent's memory.
+- **explore** subagents can only list, find, search, read and look things up on the web. Several can run at once.
+- **general** subagents can also edit files and run commands, with your approval as usual. They can't start further subagents, prove fixes or write the to-do list.
+- Up to 4 tool calls, subagents included, run **in parallel**. When one of them needs your approval, they run one after another.
 
 ## Tools
 
@@ -89,9 +91,9 @@ By default every message is routed to a persona by a small classifier call, with
 | 🧪 | `prove_fix` | Run a test before and after a bug fix | ✅ |
 | 🌐 | `web_search` | Searches Stack Overflow and Wikipedia, or the whole web with a free Tavily key | |
 | 🌍 | `fetch_url` | Fetch a page and extract its text | |
-| 🗺️ | `plan` | Create and track a step-by-step plan | |
+| 📝 | `todo_write` | Keep a checklist for work with several steps | |
 | ❓ | `question_tool` | Ask you a clarifying question | |
-| 🤖 | `spawn_agent` | Hand a sub-task to an isolated worker agent | |
+| 🤖 | `spawn_agent` | Hand a self-contained task to an explore or general subagent | |
 
 Tools are loaded automatically: drop a function decorated with `@tool` into `ouro/tools/` and it appears on the next start.
 
@@ -102,11 +104,11 @@ ouro/                   The agent, installable with pip
 ├── cli.py              Terminal UI, commands and approval prompt
 ├── session.py          /undo, "always allow" and saved conversations
 ├── main.py             The main agent
-├── agents/             The agent loop (core.py), workers and persona router
+├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
 ├── tools/              The 14 tools, one file each
 ├── utils/              Settings, memory, prompts, run logs, path sandbox, stopping, proofs
-├── variants/           Prompt versions as JSON; v000 is the original
+├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request
 eval/                   Benchmark: tasks, isolated runner and grading

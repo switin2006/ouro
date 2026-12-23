@@ -64,7 +64,7 @@ class ContextManager:
     def __init__(self, system_prompt: Dict[str, str], model_limit: int = 131072, max_output: int = 8192):
         """
         Args:
-            system_prompt: The persona definition.
+            system_prompt: The system message.
             model_limit: Hard limit of the model, in tokens.
             max_output: Tokens reserved for the reply.
         """
@@ -209,7 +209,7 @@ class ContextManager:
         self.messages = [self.system_prompt] + list(messages)
 
     def set_system_prompt(self, system_prompt: Dict[str, str]):
-        """Swap the system prompt (e.g. a new persona) without losing history."""
+        """Swap the system prompt (e.g. new project notes) without losing history."""
         self.system_prompt = system_prompt
         self.messages[0] = system_prompt
 

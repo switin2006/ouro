@@ -3,7 +3,10 @@ import json
 import pytest
 
 from ouro import tool_registry
+from ouro import main
 from ouro.tools.edit import edit_file
+from ouro.tools.todo import todo_write
+from ouro.utils import file_state, todos
 from ouro.tools.grep import grep_tool
 
 
@@ -99,18 +102,84 @@ def test_safe_tools_need_no_approval(sandbox, monkeypatch):
     assert out["status"] == "success"
 
 
-# ── plan ───────────────────────────────────────────────────────────
+# ── Read before edit ───────────────────────────────────────────────
 
-def test_plans_are_kept_per_project_and_outside_it(tmp_path, monkeypatch):
-    from ouro.tools import plan as plan_tool
+@pytest.fixture
+def approve_all(monkeypatch):
+    file_state.forget()
+    monkeypatch.setattr(tool_registry, "_approver", lambda name, args: True)
 
-    monkeypatch.setattr(plan_tool, "_PLANS_DIR", tmp_path / "ouro" / "plans")
-    for name in ("one", "two"):
-        (tmp_path / name).mkdir()
-    monkeypatch.chdir(tmp_path / "one")
-    created = json.loads(plan_tool.plan(action="create", title="T", goal="G", steps=["first", "second"]))
-    assert created["status"] == "success"
-    assert list((tmp_path / "one").iterdir()) == []
-    assert "first" in json.loads(plan_tool.plan(action="view"))["output"]
-    monkeypatch.chdir(tmp_path / "two")
-    assert "No active plan" in json.loads(plan_tool.plan(action="view"))["output"]
+
+def call(name, **args):
+    return json.loads(tool_registry.execute_tool_call(name, args))
+
+
+def test_an_unread_file_cant_be_edited(sandbox, approve_all, monkeypatch):
+    (sandbox / "app.py").write_text("a = 1\n", encoding="utf-8")
+    asked = []
+    monkeypatch.setattr(tool_registry, "_approver", lambda name, args: asked.append(name) or True)
+    res = call("edit_file", file_path="app.py", old_text="a = 1", new_text="a = 2")
+    assert res["status"] == "failed" and "has not been read" in res["error"]
+    assert asked == []                                  # nobody is asked to approve it
+    assert (sandbox / "app.py").read_text(encoding="utf-8") == "a = 1\n"
+
+
+def test_a_read_file_can_be_edited_again_and_again(sandbox, approve_all):
+    (sandbox / "app.py").write_text("a = 1\nb = 1\n", encoding="utf-8")
+    call("read_file", file_path="app.py", limit=1)           # any part counts
+    assert call("edit_file", file_path="app.py", old_text="a = 1", new_text="a = 2")["status"] == "success"
+    assert call("edit_file", file_path="app.py", old_text="b = 1", new_text="b = 2")["status"] == "success"
+    assert call("write_file", file_path="app.py", content="c = 3\n")["status"] == "success"
+
+
+def test_a_file_changed_since_reading_must_be_read_again(sandbox, approve_all):
+    path = sandbox / "app.py"
+    path.write_text("a = 1\n", encoding="utf-8")
+    call("read_file", file_path="app.py")
+    path.write_text("a = 1\nchanged = True\n", encoding="utf-8")      # by a command, or the user
+    res = call("edit_file", file_path="app.py", old_text="a = 1", new_text="a = 2")
+    assert res["status"] == "failed" and "changed since you last read it" in res["error"]
+    call("read_file", file_path="app.py")
+    assert call("edit_file", file_path="app.py", old_text="a = 1", new_text="a = 2")["status"] == "success"
+
+
+def test_new_files_need_no_reading(sandbox, approve_all):
+    assert call("write_file", file_path="new/module.py", content="x = 1\n")["status"] == "success"
+    assert call("edit_file", file_path="new/module.py", old_text="x = 1", new_text="x = 2")["status"] == "success"
+
+
+def test_a_new_conversation_forgets_what_was_read(sandbox, approve_all):
+    (sandbox / "app.py").write_text("a = 1\n", encoding="utf-8")
+    call("read_file", file_path="app.py")
+    main.Agent(client=object(), log=False).clear_memory()
+    assert "has not been read" in call("write_file", file_path="app.py", content="")["error"]
+
+
+# ── To-do list ─────────────────────────────────────────────────────
+
+def test_the_todo_list_is_replaced_and_shown():
+    todos.clear()
+    first = json.loads(todo_write([{"content": "Find the bug", "status": "in_progress"},
+                                   {"content": "Fix it", "status": "pending"}]))
+    assert first["status"] == "success" and "◉ Find the bug" in first["output"]
+    assert "2 of 2 still open" in first["output"]
+    todo_write([{"content": "Find the bug", "status": "completed"}, {"content": "Fix it", "status": "in_progress"}])
+    assert todos.open_items() == ["Fix it"]
+
+
+@pytest.mark.parametrize("bad", [
+    "not a list",
+    [{"content": "", "status": "pending"}],
+    [{"content": "x", "status": "done"}],
+    [{"content": "a", "status": "in_progress"}, {"content": "b", "status": "in_progress"}],
+])
+def test_a_bad_todo_list_is_refused(bad):
+    todos.clear()
+    res = json.loads(todo_write(bad))
+    assert res["status"] == "failed" and "not saved" in res["output"]
+    assert todos.items() == []
+
+
+def test_the_todo_items_are_described_to_the_model():
+    items = todo_write.schema["function"]["parameters"]["properties"]["todos"]["items"]
+    assert items["properties"]["status"]["enum"] == ["pending", "in_progress", "completed"]

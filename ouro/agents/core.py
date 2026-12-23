@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
-from ouro.utils import proof
+from ouro.utils import proof, todos
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -125,12 +125,12 @@ def _read_stream(chunks: Any) -> Generator[str, None, Any]:
 
 class AgentCore:
     label = "agent"
+    role = "main"                   # which system prompt: see utils/prompts.py
     excluded_tools = frozenset()
     default_max_turns = Config.MAX_AGENTIC_TURNS
 
     def __init__(
         self,
-        persona: Optional[str] = None,
         hf_token: Optional[str] = None,
         client: Any = None,
         max_turns: Optional[int] = None,
@@ -139,20 +139,18 @@ class AgentCore:
     ):
         """
         Args:
-            persona:   'coder' | 'debugger' | 'default'. Defaults to Config.PERSONA.
             hf_token:  Optional API key override.
             client:    Optional ready-made OpenAI-compatible client (used by tests).
             max_turns: Model calls allowed per request.
             log:       Write a run log (see Config.RUN_LOG_DIR).
             stream:    Also yield replies piece by piece, as `text` events.
         """
-        self.persona = persona or Config.PERSONA
         self.stream = stream
         self._stopped = False       # the last request was interrupted
 
         self.client = client if client is not None else make_client(hf_token)
 
-        self.system_prompt = get_system_prompt(self.persona)
+        self.system_prompt = get_system_prompt(self.role)
         self.memory = ContextManager(
             system_prompt=self.system_prompt,
             model_limit=Config.MODEL_CONTEXT_LIMIT,
@@ -168,24 +166,11 @@ class AgentCore:
             model=Config.MODEL_ID,
             endpoint=Config.OPENAI_BASE_URL,
             provider_order=list(Config.PROVIDER_ORDER),
-            persona=self.persona,
+            role=self.role,
             max_turns=self.max_turns,
             context_limit=Config.MODEL_CONTEXT_LIMIT,
             tools=[t["function"]["name"] for t in self.tools],
         )
-
-    # ──────────────────────────────────────────────────────────────
-    #  Persona
-    # ──────────────────────────────────────────────────────────────
-
-    def set_persona(self, persona: str) -> None:
-        """Switch persona for the next request, keeping the conversation."""
-        if persona == self.persona:
-            return
-        self.persona = persona
-        self.system_prompt = get_system_prompt(persona)
-        self.memory.set_system_prompt(self.system_prompt)
-        self.runlog.event("persona", persona=persona)
 
     # ──────────────────────────────────────────────────────────────
     #  Model call
@@ -321,12 +306,17 @@ class AgentCore:
         """Whether this agent can prove bug fixes (see utils/proof.py)."""
         return any(t["function"]["name"] == "prove_fix" for t in self.tools)
 
+    @property
+    def keeps_todos(self) -> bool:
+        return any(t["function"]["name"] == "todo_write" for t in self.tools)
+
     def _hold_for_proof(self, tool_calls_data: list) -> bool:
         """
-        Debugger only: hold the first change to the code back if no failing test
-        was shown yet. Returns True if it did; that happens once per request.
+        Hold the first change to existing code back if no failing test was shown
+        yet. The model sends it again if it isn't a bug fix. Returns True if it
+        did; that happens once per request.
         """
-        if self.persona != "debugger" or not self.proves or proof.current.started:
+        if not self.proves or proof.current.started:
             return False
         if any(tc["name"] == "prove_fix" for tc in tool_calls_data):
             return False
@@ -390,7 +380,7 @@ class AgentCore:
         usage = Usage()
         start = time.time()
         # AGENTS.md may have changed since the last request.
-        self.system_prompt = get_system_prompt(self.persona, proof=self.proves)
+        self.system_prompt = get_system_prompt(self.role, proof=self.proves)
         self.memory.set_system_prompt(self.system_prompt)
         self.runlog.event("request", content=user_input)
         try:
@@ -411,6 +401,8 @@ class AgentCore:
         stops_before = stops()
         may_hold = True         # ask for a failing test before the fix, once
         may_remind = True       # ask for the passing test after it, once
+        todo_changes = todos.changes()
+        may_finish_todos = True     # point out open to-do items, once
         if self.proves and not self._stopped:
             proof.current.reset()
         self._stopped = False
@@ -447,6 +439,14 @@ class AgentCore:
                     may_remind = False
                     note = proof.FINISH_NOTE
                     self.runlog.event("nudge", turn=turn, reason="missing the proof")
+                    if self.stream:
+                        yield AgentEvent(type="text_reset", content="")
+                    continue
+                left = todos.open_items() if self.keeps_todos and todos.changes() != todo_changes else []
+                if may_finish_todos and left:
+                    may_finish_todos = False
+                    note = todos.OPEN_NOTE.format(items="; ".join(left))
+                    self.runlog.event("nudge", turn=turn, reason="open to-do items")
                     if self.stream:
                         yield AgentEvent(type="text_reset", content="")
                     continue

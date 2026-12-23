@@ -1,9 +1,10 @@
 """
 System prompts, stored as data in variants/<id>/prompts.json.
 
-Every persona shares one core: who Ouro is, how it works on code, and how to
-use its tools. Each persona then adds a short focus section. OURO_VARIANT
-picks the version to use; v000 is the original.
+Three roles share one core: who Ouro is, how to find things, safety and
+style. The main agent and `general` subagents add how to work on code;
+`explore` subagents only search and read. OURO_VARIANT picks the version to
+use; v001 is the current one.
 """
 import json
 import os
@@ -13,9 +14,10 @@ from pathlib import Path
 from ouro.utils.secure_fs import SecurityError, resolve_path
 
 VARIANTS_DIR = Path(__file__).resolve().parent.parent / "variants"
-DEFAULT_VARIANT = "v000"
-PARTS = ("core", "coder", "debugger", "default")
-MAX_CHARS = 6_000       # all parts together; v000 has about 3,300
+DEFAULT_VARIANT = "v001"
+PARTS = ("core", "work", "main", "general", "explore")
+MAX_CHARS = 6_000       # all parts together; v001 has about 3,700
+ROLES = {"main": ("core", "work", "main"), "general": ("core", "work", "general"), "explore": ("core", "explore")}
 
 
 def check_prompts(data) -> None:
@@ -49,7 +51,7 @@ def load_prompts(variant: str = DEFAULT_VARIANT) -> dict:
 
 
 _parts = load_prompts(os.getenv("OURO_VARIANT", "").strip() or DEFAULT_VARIANT)
-PROMPT_TEMPLATES = {name: _parts["core"] + _parts[name] for name in PARTS if name != "core"}
+PROMPT_TEMPLATES = {role: "".join(_parts[part] for part in parts) for role, parts in ROLES.items()}
 
 
 NOTES_FILE = "AGENTS.md"
@@ -78,18 +80,18 @@ PROOF_RULES = (
 )
 
 
-def get_system_prompt(persona: str = "default", proof: bool = False) -> dict:
+def get_system_prompt(role: str = "main", proof: bool = False) -> dict:
     """
-    The system message for a persona, with the project's notes if it has any.
+    The system message for a role, with the project's notes if it has any.
 
     Args:
-        persona: One of 'coder', 'debugger', 'default'.
+        role:    'main', or a subagent's type: 'general' or 'explore'.
         proof:   Add the rules for prove_fix.
 
     Returns:
         A message dict ready to be prepended to the conversation history.
     """
-    content = PROMPT_TEMPLATES.get(persona, PROMPT_TEMPLATES["default"])
+    content = PROMPT_TEMPLATES[role]
     if proof:
         content += PROOF_RULES
     notes = project_notes()

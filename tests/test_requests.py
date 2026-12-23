@@ -50,7 +50,7 @@ def model(sandbox, monkeypatch):
 
 
 def once(task, allow_all=False, resume=False):
-    return cli.run_once(task, "coder", allow_all=allow_all, resume=resume)
+    return cli.run_once(task, allow_all=allow_all, resume=resume)
 
 
 def press_ctrl_c(after):

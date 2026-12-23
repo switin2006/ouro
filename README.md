@@ -127,13 +127,14 @@ Now add the label to an issue. After a few minutes there is a pull request, or a
 | | |
 |---|---|
 | 🔍 **Understands your project** | Searches and reads the code before changing anything |
-| 🔧 **Makes small, exact edits** | Shows each change as a diff |
+| 🔧 **Makes small, exact edits** | Shows each change as a diff, and never edits a file it hasn't read |
 | 🧪 **Proves its bug fixes** | The same test has to fail before the fix and pass after it |
 | ↩️ **Can take it back** | `/undo` restores your files, and never overwrites your own later edits |
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`" |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project |
-| ⚡ **Works in parallel** | Runs several tools at once and can hand side tasks to worker agents |
+| ✅ **Shows its plan** | Keeps a to-do list for bigger tasks, which you see as a checklist |
+| ⚡ **Works in parallel** | Runs several tools at once, and hands searches and side tasks to subagents |
 | 📜 **Hides nothing** | `ouro-logs` shows every message, tool call and output, even live |
 
 ### Proof, not promises
@@ -175,7 +176,7 @@ Ouro is written from scratch in Python, without an agent framework. The model de
 | **Free APIs get busy** | Waits and tries again, and stops with a clear message if that doesn't help |
 | **Agents can run forever** | Stops after 60 steps and reports what's done and what's left |
 
-It has 14 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; make a plan; ask you a question; and hand a side task to a worker agent. More in [How it works](docs/how-it-works.md).
+It has 14 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; keep a to-do list; ask you a question; and hand a task to a subagent. More in [How it works](docs/how-it-works.md).
 
 ## Commands
 
@@ -185,7 +186,6 @@ It has 14 tools: list, find, search, read, write and edit files; run commands an
 | `Ctrl+C` | Stop what Ouro is doing and keep the conversation |
 | `/undo` | Take back the file changes of the last request |
 | `/approvals` | See or reset what you always allow |
-| `/persona <name>` | Switch between `coder`, `debugger` and `default` |
 | `/tools`, `/help` | List the tools or all commands |
 | `/clear` | Start a fresh conversation |
 | `ouro-logs latest --follow` | Watch a session live from a second terminal |
@@ -206,7 +206,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 
 | | |
 |---|---|
-| [How it works](docs/how-it-works.md) | The agent loop, memory, workers, personas, tools and code structure |
+| [How it works](docs/how-it-works.md) | The agent loop, memory, proofs, subagents, tools and code structure |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |
 | [GitHub helper](docs/github-helper.md) | From a labeled issue to a pull request: setup, safety and limits |
 | [Benchmark results](docs/results/README.md) | Scores, limits and raw data |

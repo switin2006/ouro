@@ -64,7 +64,7 @@ def ensure_runtime():
            IMAGE, "bash", "-c", script)
 
 
-def stage_agent(dest, variant="v000"):
+def stage_agent(dest, variant="v001"):
     """Copy the agent's source and one prompt variant, and nothing else, to a folder that gets mounted read-only."""
     dest.mkdir(parents=True, exist_ok=True)
     (dest / PACKAGE).mkdir(exist_ok=True)
@@ -80,7 +80,7 @@ def stage_agent(dest, variant="v000"):
     shutil.copy(HERE / "agent_entry.py", dest / "agent_entry.py")
 
 
-def agent_changed(staged, variant="v000"):
+def agent_changed(staged, variant="v001"):
     """Whether Ouro's code differs from the copy an earlier part of a run used."""
     def contents(root):
         files = {}

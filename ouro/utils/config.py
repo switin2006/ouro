@@ -90,7 +90,6 @@ class Config:
     # same model build. Useful for fair comparisons.
     PROVIDER_ORDER: tuple  = _env_order("OURO_PROVIDER_ORDER")
 
-    PERSONA: str           = "coder"
     # Every limit below can be set in .env, so it can match the model in use.
     MODEL_CONTEXT_LIMIT: int = _env_int("OURO_CONTEXT_LIMIT", 64_000)   # model's context window, in tokens
     MAX_OUTPUT_TOKENS: int   = _env_int("OURO_MAX_OUTPUT_TOKENS", 8_192)

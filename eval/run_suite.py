@@ -265,7 +265,7 @@ def main():
     parser.add_argument("--budget", type=float, default=1.0, help="dollars for the whole run; 0 for no limit")
     parser.add_argument("--time-limit", type=int, default=900, help="seconds per attempt")
     parser.add_argument("--max-turns", type=int, help="model calls per try (default 40, or 60 for swebench)")
-    parser.add_argument("--variant", default="v000", help="prompt variant to run (a folder in variants/)")
+    parser.add_argument("--variant", default="v001", help="prompt variant to run (a folder in variants/)")
     parser.add_argument("--fake", choices=("oracle", "idle", "second"))
     args = parser.parse_args()
     tries = 1 if args.set == "swebench" else 2

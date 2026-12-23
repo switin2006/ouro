@@ -143,7 +143,7 @@ def show_call(call, full):
 def show_event(e, full):
     kind = e["event"]
     if kind == "session_start":
-        console.print(Text(f"model {e.get('model')} · persona {e.get('persona')} · step limit {e.get('max_turns')}",
+        console.print(Text(f"model {e.get('model')} · {e.get('role') or e.get('persona')} agent · step limit {e.get('max_turns')}",
                            style="dim"))
     elif kind == "request":
         console.print(Panel(Text(shorten(e["content"], full)), title="Request", border_style="blue"))

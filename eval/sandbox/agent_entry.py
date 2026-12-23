@@ -54,7 +54,7 @@ tries = int(os.environ.get("OURO_TRIES", "1"))
 with open("/out/task.md", encoding="utf-8") as f:
     task = f.read()
 try:
-    agent = Agent(persona="coder")
+    agent = Agent()
 except Exception:
     save("/out/result-1.json", {"status": "crashed", "answer": "", "error": traceback.format_exc(), "stats": {}})
     sys.exit(1)

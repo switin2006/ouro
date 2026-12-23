@@ -163,7 +163,7 @@ def test_a_run_notices_when_ouros_code_changed(tmp_path):
     assert not docker_env.agent_changed(staged)         # a new run
     docker_env.stage_agent(staged)
     assert not docker_env.agent_changed(staged)
-    prompts = staged / "ouro" / "variants" / "v000" / "prompts.json"
+    prompts = staged / "ouro" / "variants" / "v001" / "prompts.json"
     prompts.write_bytes(prompts.read_bytes().replace(b"\r\n", b"\n"))
     assert not docker_env.agent_changed(staged)         # line endings don't matter
     prompts.write_text("changed", encoding="utf-8")

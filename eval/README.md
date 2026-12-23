@@ -45,7 +45,7 @@ ouro-logs wordy --patch --tests       # one task: steps, changes and hidden test
 
 5. Polyglot and smoke tasks get a **second try**, as in Aider's own benchmark: if the first fails, Ouro sees the failed tests once and can fix its code. Many exercises expect details their instructions don't mention. The report also gives the first-try rate. SWE-bench tasks get one try.
 
-Tools that make no sense here are turned off: web search, fetching URLs, asking the user, spawning workers and `code_exec`.
+Tools that make no sense here are turned off: web search, fetching URLs, asking the user, starting subagents and `code_exec`.
 
 ## Outcomes
 

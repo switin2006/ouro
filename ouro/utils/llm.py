@@ -1,6 +1,6 @@
 """
 One place to create the model client and the provider-specific request options,
-shared by the agent loop and the persona router.
+shared by the main agent and its subagents.
 """
 from typing import Any, Dict, Optional
 

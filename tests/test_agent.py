@@ -11,6 +11,7 @@ from ouro import main
 from ouro import tool_registry
 from ouro.agents.worker import WorkerAgent
 from ouro.tool_registry import format_for_model, shorten
+from ouro.utils import todos
 from ouro.utils.config import Config, _env_int
 from ouro.utils.prompts import PROMPT_TEMPLATES
 
@@ -122,13 +123,36 @@ def test_cost_is_none_when_provider_does_not_report_it(monkeypatch):
     assert list(agent.chat("hi"))[-1].content["cost"] is None
 
 
-def test_set_persona_keeps_conversation(monkeypatch):
+def test_the_main_agent_uses_the_main_prompt(monkeypatch):
     agent, _ = make_agent(monkeypatch, [response(NS(content="answer", tool_calls=None))])
     list(agent.chat("first"))
-    agent.set_persona("debugger")
-    assert agent.persona == "debugger"
-    assert agent.memory.messages[0]["content"] == PROMPT_TEMPLATES["debugger"]
+    assert agent.role == "main"
+    assert agent.memory.messages[0]["content"].startswith(PROMPT_TEMPLATES["main"])
     assert [m["content"] for m in agent.memory.messages[1:]] == ["first", "answer"]
+
+
+def answers(events):
+    return [e.content for e in events if e.type == "answer"]
+
+
+def test_open_todo_items_get_one_reminder(monkeypatch):
+    agent, calls = make_agent(monkeypatch, [response(NS(content="done", tool_calls=None))])
+    monkeypatch.setattr(agents.core, "execute_tool_call", lambda name, args: (
+        todos.write([{"content": "Write the test", "status": "pending"}]) or '{"status": "success"}'))
+    replies = [response(tool_message("todo_write")), response(NS(content="finished", tool_calls=None)),
+               response(NS(content="finished, really", tool_calls=None))]
+    monkeypatch.setattr(agent, "_call_llm_with_retry",
+                        lambda messages=None, use_tools=True: (calls.append(messages), replies.pop(0))[1]
+                        or (yield))
+    events = list(agent.chat("build it"))
+    assert answers(events) == ["finished, really"]
+    assert "Write the test" in calls[2][-1]["content"]          # the reminder, once
+
+
+def test_an_old_todo_list_doesnt_hold_up_a_new_request(monkeypatch):
+    agent, _ = make_agent(monkeypatch, [response(NS(content="hello", tool_calls=None))])
+    todos.write([{"content": "Something from before", "status": "pending"}])
+    assert answers(list(agent.chat("hi"))) == ["hello"]
 
 
 def test_run_log_records_the_session(monkeypatch, tmp_path):
@@ -167,11 +191,23 @@ def tool_names(agent):
     return {t["function"]["name"] for t in agent.tools}
 
 
-def test_worker_cannot_spawn_workers():
+def test_a_general_subagent_can_change_files_but_not_start_agents():
     worker = WorkerAgent(client=object(), log=False)
-    assert "spawn_agent" not in tool_names(worker)
-    assert "read_file" in tool_names(worker)
+    assert worker.role == "general"
+    assert {"read_file", "edit_file", "bash_tool"} <= tool_names(worker)
+    assert not {"spawn_agent", "prove_fix", "todo_write"} & tool_names(worker)
     assert worker.max_turns == Config.WORKER_MAX_TURNS
+
+
+def test_an_explore_subagent_only_searches_and_reads():
+    worker = WorkerAgent("explore", client=object(), log=False)
+    assert tool_names(worker) == {"read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"}
+    assert "SEARCH SUBAGENT" in worker.system_prompt["content"]
+
+
+def test_unknown_subagent_types_are_refused():
+    with pytest.raises(ValueError):
+        WorkerAgent("coder", client=object(), log=False)
 
 
 def test_disabled_tools_are_hidden(monkeypatch):
@@ -190,12 +226,18 @@ def test_env_int_parsing(monkeypatch):
 
 # ── Prompts ────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("persona", ["coder", "debugger", "default"])
-def test_prompts_share_the_working_method(persona):
-    prompt = PROMPT_TEMPLATES[persona]
+@pytest.mark.parametrize("role", ["main", "general"])
+def test_agents_that_change_code_share_the_working_method(role):
+    prompt = PROMPT_TEMPLATES[role]
     assert "HOW TO WORK" in prompt
     assert "Never weaken, skip or delete tests" in prompt
     assert "MANDATORY" not in prompt
+
+
+def test_only_the_main_agent_is_told_about_todos_and_subagents():
+    assert "todo_write" in PROMPT_TEMPLATES["main"] and "spawn_agent" in PROMPT_TEMPLATES["main"]
+    assert "todo_write" not in PROMPT_TEMPLATES["general"]
+    assert "edit_file" not in PROMPT_TEMPLATES["explore"]
 
 
 # ── Smaller tool fixes ─────────────────────────────────────────────
@@ -350,14 +392,15 @@ def good_prompts(**changes):
     return {**{p: "text" for p in prompt_module.PARTS}, **changes}
 
 
-def test_v000_is_valid_and_used_by_default():
+def test_v001_is_valid_and_used_by_default():
     data = prompt_module.load_prompts()
-    assert PROMPT_TEMPLATES["coder"] == data["core"] + data["coder"]
+    assert PROMPT_TEMPLATES["main"] == data["core"] + data["work"] + data["main"]
+    assert PROMPT_TEMPLATES["explore"] == data["core"] + data["explore"]
 
 
 @pytest.mark.parametrize("bad", [
     {"core": "only one part"},
-    good_prompts(coder=""),
+    good_prompts(work=""),
     good_prompts(extra="x"),
     good_prompts(core="x" * prompt_module.MAX_CHARS),
     ["not", "a", "dict"],
@@ -369,10 +412,10 @@ def test_bad_prompts_are_rejected(bad):
 
 def test_loading_a_variant(tmp_path, monkeypatch):
     monkeypatch.setattr(prompt_module, "VARIANTS_DIR", tmp_path)
-    (tmp_path / "v001").mkdir()
-    (tmp_path / "v001" / "prompts.json").write_text(json.dumps(good_prompts(core="new")), encoding="utf-8")
-    assert prompt_module.load_prompts("v001")["core"] == "new"
-    (tmp_path / "v001" / "prompts.json").write_text("{broken", encoding="utf-8")
+    (tmp_path / "v002").mkdir()
+    (tmp_path / "v002" / "prompts.json").write_text(json.dumps(good_prompts(core="new")), encoding="utf-8")
+    assert prompt_module.load_prompts("v002")["core"] == "new"
+    (tmp_path / "v002" / "prompts.json").write_text("{broken", encoding="utf-8")
     for variant in ("v001", "v002", "../v001", "latest"):
         with pytest.raises(ValueError):
             prompt_module.load_prompts(variant)
