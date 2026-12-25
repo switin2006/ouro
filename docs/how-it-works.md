@@ -55,6 +55,12 @@ After each file change, Ouro checks the file for syntax errors and, in Python, f
 
 Every tool call passes one check before anything runs: deny rules, then the mode, then ask and allow rules from the settings files, then you. The main agent and subagents share it. In plan mode the model is only offered the reading tools and `exit_plan_mode`, and a change it calls anyway is refused. When you accept the plan, the mode changes and the same request goes on with the editing tools. Details: [Permissions](permissions.md).
 
+## Tools of other programs
+
+`utils/mcp.py` is an MCP client written from scratch on Python's standard library. It speaks both generations of the protocol: the one since 2026-07-28, where every request stands alone, and the older ones that start with a handshake. It asks a server in the new way first and falls back to the old one. Servers connect in the background, so a slow one doesn't hold up the start.
+
+A big server can have so many tools that their descriptions alone fill a small model's memory. Above about 6,000 tokens, the model only gets the names and `find_tools`, and the full description of a tool once it was found. Details: [Connecting tools](mcp.md).
+
 ## To-do list
 
 For work with several steps, the model keeps a checklist with `todo_write`. You see it in the terminal:
@@ -105,6 +111,7 @@ flowchart LR
 | 📋 | `exit_plan_mode` | Show you a plan; only in plan mode | |
 | ❓ | `question_tool` | Ask you a clarifying question | |
 | 📘 | `use_skill` | Read a skill, only offered if there are any | |
+| 🔎 | `find_tools` | Find a tool of a connected MCP server, only offered if there are too many to show | |
 | 🤖 | `spawn_agent` | Hand a self-contained task to an explore or general subagent | |
 
 Tools are loaded automatically: drop a function decorated with `@tool` into `ouro/tools/` and it appears on the next start.
@@ -121,8 +128,8 @@ ouro/                   The agent, installable with pip
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
-├── tools/              The 18 tools, one file each
-├── utils/              Settings, memory, notes, project map, automatic checks, hooks, plans, your own commands and skills, test strength, prompts, run logs, path sandbox, stopping, proofs
+├── tools/              The 19 tools, one file each
+├── utils/              Settings, memory, notes, project map, automatic checks, hooks, plans, MCP client, your own commands and skills, test strength, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request

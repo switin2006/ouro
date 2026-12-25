@@ -1,6 +1,6 @@
 """
 Terminal commands that show or change something about the session:
-/init /model /resume /context /cost /doctor /export /commands /skills /agents /hooks
+/init /model /resume /context /cost /doctor /export /commands /skills /agents /hooks /mcp
 
 Each takes (agent, rest of the line, console). A command that wants Ouro to do
 some work returns the request to send; the others return "".
@@ -16,7 +16,7 @@ from typing import List, NamedTuple
 from rich.markup import escape
 
 from ouro import __version__, permissions, session
-from ouro.utils import extend, file_state, notes, plans, repo_map, secure_fs, todos
+from ouro.utils import extend, file_state, mcp, notes, plans, repo_map, secure_fs, todos
 from ouro.utils.config import Config
 from ouro.utils.llm import extra_body, make_client
 from ouro.utils.paths import DATA, ENV_FILE
@@ -25,6 +25,7 @@ from ouro.utils.stop import wait_for
 
 CHECK_SECONDS = 25
 MAX_LISTED = 25
+WAIT_FOR_SERVERS = 30       # seconds
 
 INIT_PROMPT = """Write an AGENTS.md file for this project: the notes a coding agent reads before every request.
 
@@ -165,7 +166,8 @@ def context(agent, rest: str, console) -> str:
     memory = agent.memory
     visible = memory._visible()
     system = memory.system_prompt["content"]
-    extras = {"Skills and subagents": extend.for_prompt(), "Project map": repo_map.for_prompt(), "Remembered notes": notes.for_prompt(), NOTES_FILE: project_notes()}
+    extras = {"Skills and subagents": extend.for_prompt(), "Connected servers": mcp.for_prompt(),
+              "Project map": repo_map.for_prompt(), "Remembered notes": notes.for_prompt(), NOTES_FILE: project_notes()}
     extras = {name: _tokens(text) for name, text in extras.items() if text and text in system}
     size = memory._estimate_tokens
     rows = [
@@ -241,6 +243,14 @@ def examine(client=None) -> List[Finding]:
     found.append(Finding("ok", "Syntax checks after edits: Python, JSON, TOML" + "".join(f", {n}" for n in others)))
     current = permissions.settings()
     found += [Finding("problem", f"Settings: {text}", "Correct the file") for text in current.problems]
+    mcp.sync(current.servers)
+    mcp.wait(WAIT_FOR_SERVERS)
+    for server in mcp.servers():
+        if server.state == "ready":
+            found.append(Finding("ok", f"MCP server {server.name}: {len(server.tools)} tools"))
+        else:
+            found.append(Finding("problem", f"MCP server {server.name}: {server.problem or 'still connecting'}",
+                                 "Correct it in the settings file, then /mcp restart " + server.name))
     for kind in extend.KINDS:
         found += [Finding("problem", text, "Correct the file") for text in extend.find(kind)[1]]
     if current.untrusted:
@@ -356,12 +366,56 @@ def show_hooks(agent, rest: str, console) -> str:
     return ""
 
 
+def show_servers(agent, rest: str, console) -> str:
+    """/mcp lists the servers, /mcp <name> the tools of one, /mcp restart <name> connects again."""
+    words = rest.split()
+    if words[:1] == ["restart"] and len(words) == 2:
+        if mcp.restart(words[1]):
+            console.print(f"[dim]Connecting to {escape(words[1])} again. /mcp shows how it goes.[/dim]")
+        else:
+            console.print(f"[red]There is no server {escape(words[1])}.[/red]")
+        return ""
+    found = {s.name: s for s in mcp.servers()}
+    if words:
+        server = found.get(words[0])
+        if server is None:
+            console.print(f"[red]There is no server {escape(words[0])}.[/red]")
+            return ""
+        for tool in server.tools.values():
+            text = " ".join(tool.description.split())
+            console.print(f"  [bold]{escape(tool.name)}[/bold]  {escape(text[:110])}"
+                          f"{'  [dim](only reads)[/dim]' if tool.read_only else ''}", highlight=False)
+        for text in server.skipped:
+            console.print(f"  [yellow]Left out {escape(text)}[/yellow]", highlight=False)
+    for server in [] if words else found.values():
+        if server.state == "ready":
+            console.print(f"  [green]✓[/green] [bold]{server.name}[/bold]  {len(server.tools)} tools, about "
+                          f"{mcp.tokens(server.tools):,} tokens  [dim](MCP {server.version})[/dim]", highlight=False)
+            if server.problem:
+                console.print(f"      [yellow]{escape(server.problem)}[/yellow]", highlight=False)
+        elif server.state == "connecting":
+            console.print(f"  [yellow]…[/yellow] [bold]{server.name}[/bold]  connecting", highlight=False)
+        else:
+            console.print(f"  [red]✗[/red] [bold]{server.name}[/bold]  {escape(server.problem)}", highlight=False)
+    if words:
+        return ""
+    if not found:
+        console.print("[dim]No servers yet.[/dim]")
+    elif mcp.searching():
+        console.print("[dim]That's too much to send with every message, so Ouro searches for the tools it needs.[/dim]")
+    if permissions.settings().untrusted:
+        console.print("[yellow]Some of this project's settings aren't used, because you haven't agreed to them.[/yellow]")
+    console.print('[dim]Add them under "mcpServers" in a settings file; docs/mcp.md explains how. '
+                  '/mcp <name> lists the tools of one, /mcp restart <name> connects again.[/dim]')
+    return ""
+
+
 HANDLERS = {"/init": init, "/model": model, "/resume": resume, "/context": context, "/cost": cost,
             "/doctor": doctor, "/export": export,
             "/commands": lambda agent, rest, console: _show("commands", console),
             "/skills": lambda agent, rest, console: _show("skills", console),
             "/agents": lambda agent, rest, console: _show("agents", console),
-            "/hooks": show_hooks}
+            "/hooks": show_hooks, "/mcp": show_servers}
 HELP = {
     "/init": "Explore the project and write its AGENTS.md: how to run, test and change it",
     "/model [name]": "Show the model, find others, or switch to one",
@@ -374,4 +428,5 @@ HELP = {
     "/skills": "Show the skills Ouro can use, from .ouro/skills",
     "/agents": "Show your own subagents, from .ouro/agents",
     "/hooks": "Show the commands that run by themselves",
+    "/mcp [name]": "Show the connected MCP servers, or the tools of one; '/mcp restart <name>' connects again",
 }

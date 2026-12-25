@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import permissions, tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
-from ouro.utils import checks, extend, hooks, plans, proof, todos
+from ouro.utils import checks, extend, hooks, mcp, plans, proof, todos
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import COMPACT_AT, ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -141,6 +141,7 @@ class AgentCore:
     label = "agent"
     role = "main"                   # which system prompt: see utils/prompts.py
     excluded_tools = frozenset()
+    uses_servers = True             # whether it is offered the tools of MCP servers
     default_max_turns = Config.MAX_AGENTIC_TURNS
 
     def __init__(
@@ -172,6 +173,7 @@ class AgentCore:
             max_output=Config.MAX_OUTPUT_TOKENS,
         )
         self.all_tools = tool_registry.get_agent_tool_schemas(exclude=self.excluded_tools, refresh=True)
+        self._servers = -1          # the state of the MCP tools that self.tools was made for
         self._planning = None       # whether the prompt and tools are set up for plan mode
         self._follow_mode(force=True)
         self.max_turns = max_turns or self.default_max_turns
@@ -368,13 +370,16 @@ class AgentCore:
         every model call: accepting a plan ends plan mode half-way through a request.
         """
         planning = permissions.mode() == "plan"
-        if planning == self._planning and not force:
+        if planning == self._planning and self._servers == mcp.version() and not force:
             return
-        self._planning = planning
+        self._planning, self._servers = planning, mcp.version()
         hidden = set(permissions.CHANGE_TOOLS) if planning else {"exit_plan_mode"}
         if not extend.find("skills")[0]:
             hidden.add("use_skill")
-        self.tools = [t for t in self.all_tools if t["function"]["name"] not in hidden]
+        if not mcp.searching():
+            hidden.add("find_tools")
+        from_servers = [t for t in mcp.schemas() if not (planning and permissions.changes(t["function"]["name"]))]
+        self.tools = [t for t in self.all_tools + (from_servers if self.uses_servers else []) if t["function"]["name"] not in hidden]
         self.system_prompt = get_system_prompt(self.role, proof=self.proves, plan=planning and self.role == "main")
         if self.instructions:
             self.system_prompt["content"] += f"\n\nYOUR JOB\n{self.instructions}"
@@ -404,7 +409,7 @@ class AgentCore:
         """
         # Calls that ask the user something stay in this thread, one after another,
         # so Ctrl+C reaches the question and changes happen in the order given.
-        asks = tool_registry.CONFIRM_TOOLS | {"question_tool"}
+        asks = tool_registry.CONFIRM_TOOLS | {"question_tool"} | {n for n in mcp.tools()}
         if len(tool_calls_data) == 1:
             asks = asks | {"spawn_agent"}       # a worker may ask as well
         if any(tc["name"] in asks for tc in tool_calls_data):

@@ -51,6 +51,7 @@ class WorkerAgent(AgentCore):
             agent_type = custom.settings.get("type", "explore")
         self.role = agent_type
         self.excluded_tools = _excluded(agent_type)
+        self.uses_servers = agent_type == "general"
         super().__init__(**kwargs)
 
     def chat(self, user_input: str, context: str = "") -> Generator[AgentEvent, None, None]:

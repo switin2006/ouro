@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from ouro.utils import extend, notes, plans, repo_map
+from ouro.utils import extend, mcp, notes, plans, repo_map
 from ouro.utils.secure_fs import SecurityError, resolve_path
 
 VARIANTS_DIR = Path(__file__).resolve().parent.parent / "variants"
@@ -111,6 +111,8 @@ def get_system_prompt(role: str = "main", proof: bool = False, plan: bool = Fals
     elif role == "main":
         content += plans.for_prompt()
     content += extend.for_prompt(role)
+    if role != "explore":
+        content += mcp.for_prompt()
     content += repo_map.for_prompt()
     content += notes.for_prompt()
     from_project = project_notes()

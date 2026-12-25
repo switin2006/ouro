@@ -38,6 +38,7 @@ Parallel tool calls (4) are set in code.
 | `ouro --continue` (`-c`) | Go on with the last conversation in this folder |
 | `ouro -p "task"` | Do one task, print the answer and quit. Asks for approval if it runs in a terminal, otherwise refuses changes |
 | `ouro -p "task" --yes` | The same, but allows every file change and command (`bypass` mode). Only for projects you trust |
+| `ouro -p "task" --output-format json` | Print one JSON object with all results; `stream-json` prints each step too. See [below](#output-for-programs) |
 | `ouro --review` | Have a second agent look for mistakes in the changes since the last commit; `--review "the login"` sets a focus |
 | `ouro --doctor` | Check the key, the model and the settings, and say how to fix what's wrong |
 | `ouro --mode plan` | Start in a permission mode: `default`, `accept-edits`, `plan` or `bypass`; see [Permissions](permissions.md) |
@@ -69,6 +70,7 @@ Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permi
 | `/cost` | Show the totals of this session |
 | `/doctor` | Check the key, the model and the settings |
 | `/export [file.md]` | Save the conversation as a Markdown file |
+| `/mcp [name]` | Show the connected [MCP servers](mcp.md), or the tools of one; `/mcp restart <name>` connects again |
 | `/commands`, `/skills`, `/agents`, `/hooks` | Show what you added; see [Extending](extending.md) |
 | `/proof [file.md]` | Save a report of the last proof |
 | `/compact` | Summarize the conversation so far to make room |
@@ -81,6 +83,36 @@ Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permi
 | `exit` / `quit` | Quit |
 
 Exit codes of `ouro -p`: `0` done, `1` failed or not allowed to make a change, `130` stopped with Ctrl+C.
+
+## Output for programs
+
+`ouro -p "task" --output-format json` prints one JSON object on standard output, on a single line. Everything else goes to standard error.
+
+```json
+{
+  "type": "result",
+  "status": "done",
+  "exit_code": 0,
+  "answer": "Fixed the date calculation in invoice.py.",
+  "error": null,
+  "refused": [],
+  "files_changed": ["invoice.py", "tests/test_invoice.py"],
+  "proof": {"proven": true, "kind": "fix", "command": "python -m pytest tests/test_invoice.py", "...": "..."},
+  "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "usage": {"model_calls": 9, "tool_calls": 8, "prompt_tokens": 41200, "completion_tokens": 1300, "cost": null, "seconds": 38.2}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `status` | `done`, `failed`, `refused` (it needed a permission nobody could give) or `stopped` |
+| `refused` | The tools that weren't allowed. Allow them with [rules](permissions.md#rules) or, in projects you trust, `--yes` |
+| `files_changed` | Files changed with Ouro's file tools; what commands changed is not in it |
+| `proof` | The [proof](proofs.md), or `null` if there is none. Check `proven`: `false` means the test was never shown to pass |
+
+With `--output-format stream-json` there is one object per line while Ouro works, with the `type` `text`, `tool_call`, `tool_result`, `info` or `error`. The last line is the `result` object from above.
+
+In both formats nobody is asked anything, even in a terminal: what isn't allowed is refused.
 
 ## Troubleshooting
 

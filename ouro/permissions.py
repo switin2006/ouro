@@ -14,6 +14,7 @@ Rules, in settings.json under "permissions" ("allow", "ask", "deny"):
     Python                running Python snippets (code_exec)
     Remember              saving notes for later conversations
     WebFetch(github.com)  fetching pages from that site
+    Mcp(github)           every tool of that MCP server; Mcp(github__get_*) for some
     Bash, Edit, Read ...  the name alone covers every use
 
 The order: deny rules, then plan mode, then ask rules, then what is free
@@ -24,8 +25,9 @@ the last one that names a mode wins:
     ~/.ouro/settings.json             yours, for every project
     .ouro/settings.json               the project's, can be shared in git
     .ouro/settings.local.json         yours, for this project only
+MCP servers can also be in the project's .mcp.json, which other agents use too.
 
-Allow rules, a freer mode, hooks and check commands in the two project files only
+Allow rules, a freer mode, hooks, check commands and MCP servers in the project's files only
 count after the user agreed to them (trust()), and again after every change.
 
 Ouro's file tools can't reach hidden folders such as .ouro, so the model
@@ -63,6 +65,7 @@ KINDS = {
     "webfetch": {"fetch_url"},
     "websearch": {"web_search"},
     "remember": {"remember"},
+    "mcp": set(),               # by their prefix, see _covers()
 }
 NO_PATTERN = ("python", "websearch", "remember")
 CHAINING = re.compile(r"[;&|`\n<>]|\$\(")       # a command that does more than one thing
@@ -95,6 +98,7 @@ class Settings:
     checks: Dict[str, str] = field(default_factory=dict)        # file pattern → command, see utils/checks.py
     check_files: bool = True
     hooks: List[Hook] = field(default_factory=list)
+    servers: Dict[str, dict] = field(default_factory=dict)      # MCP servers, see utils/mcp.py
     untrusted: List[str] = field(default_factory=list)          # settings that wait for the user's trust
     waiting: Dict[str, str] = field(default_factory=dict)       # their files → a hash of the content shown
     problems: List[str] = field(default_factory=list)
@@ -108,7 +112,8 @@ class Decision:
 
 def settings_files() -> List[Path]:
     project = Path(os.getcwd()) / ".ouro"
-    return [DATA / "settings.json", project / "settings.json", project / "settings.local.json"]
+    return [DATA / "settings.json", project / "settings.json", project / "settings.local.json",
+            Path(os.getcwd()) / ".mcp.json"]
 
 
 def parse_rule(text: str, source: str) -> Rule:
@@ -149,6 +154,24 @@ def _hooks(data, source: str, problems: List[str]) -> List[Hook]:
                 continue
             found.append(Hook(event, rule, command.strip(), source))
     return found
+
+
+def _servers(data: dict, path: Path, settings: Settings, allowed) -> None:
+    """The "mcpServers" part of a settings file. With the same name, the file read first wins: yours."""
+    from ouro.utils import mcp
+
+    configs = data.get("mcpServers", {})
+    if not isinstance(configs, dict):
+        settings.problems.append(f"{path}: \"mcpServers\" must be an object")
+        return
+    for name, config in configs.items():
+        problem = mcp.problem_with(name, config)
+        if problem:
+            settings.problems.append(f"{path}: {name}: {problem}")
+        elif name in settings.servers or config.get("disabled") is True:
+            continue
+        elif allowed(mcp.describe(name, config)):
+            settings.servers[name] = config
 
 
 def _trusted() -> Dict[str, str]:
@@ -203,6 +226,9 @@ def load() -> Settings:
                 settings.waiting[str(path)] = digest
             return trusts
 
+        _servers(data, path, settings, allowed)
+        if path.name == ".mcp.json":        # it has nothing else that is meant for Ouro
+            continue
         checks = data.get("checks", {})
         if isinstance(checks, bool):
             settings.check_files = checks
@@ -302,8 +328,19 @@ def _parts(command: str) -> List[str]:
     return [p.strip() for p in re.split(r"&&|\|\||[;|&\n]", command) if p.strip()]
 
 
+def _covers(kind: str, tool_name: str) -> bool:
+    return tool_name.startswith("mcp__") if kind == "mcp" else tool_name in KINDS[kind]
+
+
+def changes(tool_name: str) -> bool:
+    """Whether a tool can change something. Other programs' tools count, unless their server says otherwise."""
+    from ouro.utils import mcp
+
+    return tool_name in CHANGE_TOOLS or (mcp.is_mcp(tool_name) and not mcp.read_only(tool_name))
+
+
 def _matches(rule: Rule, tool_name: str, args: dict, deny: bool) -> bool:
-    if tool_name not in KINDS[rule.kind]:
+    if not _covers(rule.kind, tool_name):
         return False
     if not rule.pattern:
         return True
@@ -321,6 +358,10 @@ def _matches(rule: Rule, tool_name: str, args: dict, deny: bool) -> bool:
         path = _project_path(args.get(key))
         pattern = rule.pattern[2:] if rule.pattern.startswith("./") else rule.pattern
         return fnmatch.fnmatch(path, pattern) or (pattern.endswith("/**") and path == pattern[:-3])
+    if rule.kind == "mcp":
+        name = tool_name[len("mcp__"):]
+        pattern = rule.pattern.removeprefix("mcp__")
+        return fnmatch.fnmatchcase(name, pattern if "__" in pattern else f"{pattern}__*")
     if rule.kind == "webfetch":
         host = (urlparse(str(args.get("url") or "")).hostname or "").lower()
         site = rule.pattern.lower().removeprefix("domain:")
@@ -344,11 +385,11 @@ def decide(tool_name: str, args: dict) -> Decision:
     if denied:
         return Decision("deny", f"Refused by the rule \"deny: {denied.text}\" in {denied.source}, so nothing was done. "
                                 "Find another way, or tell the user what you need.")
-    if current == "plan" and tool_name in CHANGE_TOOLS:
+    if current == "plan" and changes(tool_name):
         return Decision("deny", PLAN_REFUSAL)
     if _first(rules.ask, tool_name, args):
         return Decision("ask")
-    if tool_name not in CHANGE_TOOLS:
+    if tool_name not in CHANGE_TOOLS and not _covers("mcp", tool_name):
         return Decision("allow")
     if current == "bypass" or (current == "accept-edits" and tool_name in FILE_TOOLS):
         return Decision("allow")

@@ -111,9 +111,9 @@ from ouro.session import (
     save_conversation, use,
 )
 from ouro.tool_registry import (
-    get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
+    format_for_model, get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
 )
-from ouro.utils import attach, extend, notes, plans, proof, repo_map, todos
+from ouro.utils import attach, extend, mcp, notes, plans, proof, repo_map, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
 from ouro.utils.secure_fs import SecurityError, find_program, resolve_path
 from ouro.utils.stop import stops
@@ -157,6 +157,7 @@ TOOL_ICONS = {
     "todo_write":       "📝",
     "exit_plan_mode":   "📋",
     "use_skill":        "📘",
+    "find_tools":       "🔎",
     "code_exec":        "🐍",
     "spawn_agent":      "🤖",
     "prove_fix":        "🧪",
@@ -555,6 +556,8 @@ def print_permissions() -> None:
         console.print("  [dim]No rules.[/dim]")
     for hook in current.hooks:
         console.print(f"  hook   {hook.event}{f' {escape(hook.rule.text)}' if hook.rule else ''}: {escape(hook.run)}", highlight=False)
+    for name, config in current.servers.items():
+        console.print(f"  mcp    {escape(mcp.describe(name, config))}", highlight=False)
     for pattern, command in current.checks.items():
         console.print(f"  check  {escape(pattern)}: {escape(command)}", highlight=False)
     for text in current.untrusted:
@@ -919,15 +922,41 @@ def print_proof(raw: str) -> None:
     ))
 
 
+def connect_servers() -> bool:
+    """Connect to the MCP servers and wait a moment for those still starting. False if the user stopped that."""
+    mcp.sync(permissions.settings().servers)
+    try:
+        if mcp.connecting():
+            with console.status(f"Connecting to {', '.join(mcp.connecting())}..."):
+                mcp.wait(commands.WAIT_FOR_SERVERS)
+        else:
+            mcp.wait(0)
+    except KeyboardInterrupt:
+        console.print("[yellow]■ Stopped.[/yellow]")
+        return False
+    for server in mcp.servers():
+        if server.state != "ready" and (server.name, server.problem) not in _reported:
+            _reported.add((server.name, server.problem))
+            console.print(f"[yellow]⚠ MCP server {escape(server.name)}: {escape(server.problem or 'still connecting')}[/yellow]",
+                          highlight=False)
+    return True
+
+
+_reported = set()       # problems with servers that were shown already
+
+
 def run_request(agent: Agent, user_input: str, color: str, approve_call=None, can_ask: bool = True,
-                show_answer=print_answer) -> bool:
+                show_answer=print_answer, on_event=None) -> bool:
     """
     Run one request and show it as it happens. Ctrl+C stops it and leaves a
     conversation that can go on. Returns True if it ended with an answer.
 
     approve_call(tool_name, args) decides on calls that need approval; by
     default the user is asked. can_ask=False means nobody can answer questions.
+    on_event(event) gets everything that happens, for programs that read along.
     """
+    if not connect_servers():
+        return False
     approve_call = approve_call or (lambda name, args: approvals.allows(name, args) or approve_tool_call(name, args))
     reply = ""          # the text of the current step so far
     answered = False
@@ -964,6 +993,8 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
         try:
             with ctrl_c_interrupts():
                 for event in agent.chat(user_input):
+                    if on_event:
+                        on_event(event)
                     if event.type == "text":
                         reply += event.content
                         if reply.strip():
@@ -1057,7 +1088,72 @@ def review_once(focus: str) -> int:
     return 0 if answer else 130 if stops() != stopped else 1
 
 
-def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
+def _proof_data():
+    """The proof of this request for programs, or None."""
+    now = proof.current
+    if not now.started:
+        return None
+    return {"proven": now.done, "kind": now.kind, "command": now.command, "tests": list(now.tests),
+            "before": now.before, "after": now.after, "changed": list(now.changed), "strength": now.strength}
+
+
+def _changed_files() -> list:
+    """Files that Ouro's file tools left different from how they were."""
+    def differs(name, before):
+        try:
+            with open(resolve_path(name), "rb") as f:
+                return f.read() != before
+        except (OSError, SecurityError):
+            return before is not None
+    return sorted(name for name, before in undo_history.originals().items() if differs(name, before))
+
+
+class Report:
+    """
+    `--output-format`: what a program gets on standard output.
+
+        json         one object at the end
+        stream-json  one object per line while it works; the last one, of type "result", is the same object
+    """
+
+    def __init__(self, format: str):
+        self.format = format
+        self.answer, self.errors, self.usage = "", [], {}
+
+    def _print(self, data: dict) -> None:
+        print(json.dumps(data, ensure_ascii=False, default=str), flush=True)
+
+    def event(self, event) -> None:
+        if event.type == "answer":
+            self.answer = event.content
+        elif event.type == "error":
+            self.errors.append(str(event.content))
+        elif event.type == "stats":
+            self.usage = event.content or {}
+        if self.format != "stream-json" or event.type in ("stats", "answer", "text_reset"):
+            return
+        data = {"type": event.type}
+        if event.type in ("tool_call", "tool_result"):
+            data.update(id=event.tool_id, tool=event.tool_name)
+        if event.type == "tool_call":
+            data["args"] = event.tool_args
+        elif event.type == "tool_result":
+            data["result"] = format_for_model(event.tool_name, event.content)
+        else:
+            data["text"] = str(event.content)
+        self._print(data)
+
+    def finish(self, code: int, refused: list) -> int:
+        """Print the result. Returns the exit code."""
+        status = {0: "done", 130: "stopped"}.get(code, "refused" if refused else "failed")
+        self._print({
+            "type": "result", "status": status, "exit_code": code, "answer": self.answer,
+            "error": "\n".join(self.errors) or None, "refused": sorted(set(refused)),
+            "files_changed": _changed_files(), "proof": _proof_data(), "model": Config.MODEL_ID, "usage": self.usage})
+        return code
+
+
+def run_once(task: str, allow_all: bool, resume: bool, mode: str = None, output: str = "text") -> int:
     """
     `ouro -p "task"`: do one task and quit. The answer goes to standard output
     and everything else to standard error, so scripts can use the answer.
@@ -1065,8 +1161,17 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
     """
     global console
     console = Console(stderr=True)
-    can_ask = sys.stdin is not None and sys.stdin.isatty()
+    report = Report(output) if output != "text" else None
+    can_ask = report is None and sys.stdin is not None and sys.stdin.isatty()
     refused = []
+
+    def end(code: int, problem: str = "") -> int:
+        if report is None:
+            return code
+        if problem:
+            report.errors.append(problem)
+        return report.finish(code, refused)
+
     if ask_trust(can_ask):
         console.print("[dim]✓ Trusted.[/dim]")
     settings = permissions.start("bypass" if allow_all else mode)
@@ -1086,23 +1191,24 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
         with ctrl_c_interrupts():
             agent = Agent(stream=True)
     except KeyboardInterrupt:
-        return 130
+        return end(130)
     except Exception as e:
         print_error(f"{e}\nOuro reads its settings from {ENV_FILE}")
-        return 1
+        return end(1, str(e))
     new_conversation()
     if resume:
         continue_conversation(agent)
 
     stopped = stops()
     answered = run_request(agent, attach_files(extend.expand(task) or task), COLOR, approve_call=approve, can_ask=can_ask,
-                           show_answer=lambda text, color: print(text, flush=True))
+                           show_answer=lambda text, color: print(text, flush=True) if report is None else None,
+                           on_event=report.event if report else None)
     if refused:
         console.print("[yellow]Ouro needed to change files or run commands, and nobody was there to allow it. "
                       "Use --yes to allow everything.[/yellow]")
     if stops() != stopped:
-        return 130
-    return 0 if answered and not refused else 1
+        return end(130)
+    return end(0 if answered and not refused else 1)
 
 
 # ─────────────────────────────────────────────
@@ -1158,6 +1264,7 @@ async def main_loop(resume: bool = False, mode: str = None):
     while True:
         try:
             ask_trust()         # the settings may have changed
+            mcp.sync(permissions.settings().servers)
             user_input = await session.prompt_async(prompt_text, style=prompt_style, default=typed)
             typed = ""
             written = user_input = user_input.strip()
@@ -1317,6 +1424,10 @@ def parse_args():
         help="With -p: change files and run commands without asking. Only for projects you trust.",
     )
     parser.add_argument(
+        "--output-format", choices=("text", "json", "stream-json"), default="text",
+        help="With -p: print the answer as text, one JSON object with all results, or one JSON object per step.",
+    )
+    parser.add_argument(
         "--review",
         nargs="?", const="", metavar="FOCUS",
         help="Have an agent look for mistakes in the changes since the last commit, print them and quit.",
@@ -1327,6 +1438,8 @@ def parse_args():
     args = parser.parse_args()
     if args.yes and args.prompt is None:
         parser.error("--yes only works together with -p")
+    if args.output_format != "text" and args.prompt is None:
+        parser.error("--output-format only works together with -p")
     if args.review is not None and args.prompt is not None:
         parser.error("use either --review or -p")
     if args.prompt is not None and not args.prompt.strip():
@@ -1344,7 +1457,8 @@ def main_sync():
     if args.review is not None:
         sys.exit(review_once(args.review))
     if args.prompt is not None:
-        sys.exit(run_once(args.prompt, allow_all=args.yes, resume=args.resume, mode=args.mode))
+        sys.exit(run_once(args.prompt, allow_all=args.yes, resume=args.resume, mode=args.mode,
+                          output=args.output_format))
     asyncio.run(main_loop(resume=args.resume, mode=args.mode))
 
 if __name__ == "__main__":

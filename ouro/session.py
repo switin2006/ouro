@@ -243,12 +243,14 @@ class Approvals:
 
     For file changes, "always" covers every file change in the project. For
     shell commands it covers only that exact command, so approving a test run
-    never approves anything else. Python snippets are always asked about.
+    never approves anything else. For tools of MCP
+    servers it covers that one tool. Python snippets are always asked about.
     """
 
     def __init__(self):
         self.files = False
         self.commands = set()
+        self.server_tools = set()
 
     @staticmethod
     def _command(args: dict) -> tuple:
@@ -261,24 +263,30 @@ class Approvals:
             if args.get("stage") == "after":    # the command that was allowed for 'before'
                 return proof.current.started
             return self._command(args) in self.commands
-        return tool_name == "bash_tool" and self._command(args) in self.commands
+        return ((tool_name == "bash_tool" and self._command(args) in self.commands)
+                or tool_name in self.server_tools)
 
     def always_means(self, tool_name: str) -> Optional[str]:
         """What "always" would cover for this tool, or None if it isn't offered."""
         if tool_name in FILE_TOOLS:
             return "all file changes"
+        if tool_name.startswith("mcp__"):
+            return "this tool"
         return "this exact command" if tool_name == "bash_tool" else None
 
     def remember(self, tool_name: str, args: dict) -> None:
         if tool_name in FILE_TOOLS:
             self.files = True
+        elif tool_name.startswith("mcp__"):
+            self.server_tools.add(tool_name)
         elif tool_name == "bash_tool":
             self.commands.add(self._command(args))
 
     def describe(self) -> List[str]:
-        found = ["all file changes"] if self.files else []
+        found = (["all file changes"] if self.files else []) + sorted(self.server_tools)
         return found + [c if w == "." else f"{c}  (in {w})" for c, w in sorted(self.commands)]
 
     def clear(self) -> None:
         self.files = False
         self.commands.clear()
+        self.server_tools.clear()

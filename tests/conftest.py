@@ -52,3 +52,13 @@ def no_notes(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(extend, "DATA", tmp_path_factory.mktemp("extend"))
     monkeypatch.setattr(plans, "DATA", tmp_path_factory.mktemp("plans"))
     plans.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_servers():
+    """No MCP server outlives its test."""
+    from ouro.utils import mcp
+
+    yield
+    if mcp.servers():
+        mcp.close_all()

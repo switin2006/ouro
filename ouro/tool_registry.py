@@ -88,6 +88,7 @@ def get_agent_tool_schemas(exclude=(), refresh: bool = False) -> List[Dict[str, 
     """Schemas the model is offered: every tool except those excluded or disabled in config."""
     from ouro.utils.config import Config
 
+    # Tools of MCP servers aren't in this list: they come and go, see AgentCore._follow_mode.
     hidden = set(exclude) | set(Config.DISABLED_TOOLS)
     return [
         s for s in get_all_tool_schemas(refresh=refresh)
@@ -281,7 +282,8 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     tool_map = get_tool_map()
     
     # 2. Check if tool exists
-    if tool_name not in tool_map:
+    from ouro.utils import mcp
+    if tool_name not in tool_map and not (mcp.is_mcp(tool_name) and tool_name in mcp.tools()):
         return f"Error: Tool '{tool_name}' not found. Please use one of the provided tools."
     
     # Before anyone is asked: an edit to a file the model hasn't read can't be right.
@@ -314,7 +316,7 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
         checks.before_edit(changes)
 
     # 3. Get the function
-    func = tool_map[tool_name]
+    func = tool_map.get(tool_name)
     
     # 4. Safe Execution
     try:
@@ -323,7 +325,7 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
         logger.info(f"Executing {tool_name} with args: {arg_preview}...")
         
         # Execute
-        result = func(**tool_args)
+        result = func(**tool_args) if func else mcp.call(tool_name, tool_args)
         
         raw = _checked(str(result), changes, str(tool_args.get("file_path"))) if changes else str(result)
         return _after_hooks(raw, tool_name, tool_args)

@@ -86,7 +86,10 @@ Ouro asks before it changes a file or runs a command: `y` allows it, Enter refus
 ```bash
 ouro -p "Summarize what this project does" > summary.md
 ouro -p "Fix the failing tests" --yes
+ouro -p "Fix the failing tests" --yes --output-format json
 ```
+
+The last one prints a JSON object with the answer, the changed files, the proof and the usage. [Output for programs](docs/configuration.md#output-for-programs)
 
 `--yes` lets Ouro change files and run commands without asking, so use it only on projects you trust.
 
@@ -133,6 +136,7 @@ Now add the label to an issue. After a few minutes there is a pull request, or a
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`". `/init` writes one for you |
 | 🧩 **Learns your ways** | Add your own commands, skills, subagents and hooks as small files. [Extending](docs/extending.md) |
+| 🔌 **Connects to other tools** | Databases, GitHub, documentation and more, through MCP servers. [Connecting tools](docs/mcp.md) |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project, `/resume` with an earlier one |
 | 💪 **Tests its tests** | Makes small mistakes on purpose, in a copy, to see if the test behind a proof would notice. [Proofs](docs/proofs.md) |
 | 🕵️ **Second opinion** | `/review` has another agent look for mistakes in your changes |
@@ -182,7 +186,7 @@ Ouro is written from scratch in Python, without an agent framework. The model de
 | **Free APIs get busy** | Waits and tries again, and stops with a clear message if that doesn't help |
 | **Agents can run forever** | Stops after 60 steps and reports what's done and what's left |
 
-It has 18 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; keep a to-do list; map the project; save notes; show you a plan; ask you a question; read a skill; and hand a task to a subagent. More in [How it works](docs/how-it-works.md).
+It has 19 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; keep a to-do list; map the project; save notes; show you a plan; ask you a question; read a skill; find a tool of a connected server; and hand a task to a subagent. More in [How it works](docs/how-it-works.md).
 
 ## Commands
 
@@ -204,6 +208,7 @@ It has 18 tools: list, find, search, read, write and edit files; run commands an
 | `/proof` | Save a report of the last proof, for a pull request |
 | `/compact` | Summarize a long conversation to make room |
 | `/context`, `/cost` | What fills the model's memory, and the totals of the session |
+| `/mcp` | Show the connected MCP servers and their tools |
 | `/doctor` | Check the key, the model and the settings, and say how to fix what's wrong |
 | `/export` | Save the conversation as a file |
 | `/tools`, `/help` | List the tools or all commands |
@@ -219,6 +224,7 @@ It has 18 tools: list, find, search, read, write and edit files; run commands an
 - **Plan first** with Shift+Tab: Ouro only reads, then shows a plan for you to accept or change.
 - **File tools stay in your project** and can't read `.env`, `.git` or other hidden files.
 - **Approved commands are not sandboxed** in the terminal. They can do anything your account can, so read them first.
+- **Tools of MCP servers ask first**, each one by itself, and a project's servers only start after you agree.
 - **Your code goes to the model provider.** Ouro sends the files it reads to the provider you chose, so check that you're allowed to share them.
 
 ## Does it work?
@@ -233,6 +239,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 | [Memory](docs/memory.md) | Long conversations, notes, `@file` and the project map |
 | [Proofs and reviews](docs/proofs.md) | What counts as a proof, test strength, reports and `/review` |
 | [Extending](docs/extending.md) | Your own commands, skills, subagents and hooks |
+| [Connecting tools](docs/mcp.md) | MCP servers: setup, permissions and safety |
 | [Automatic checks](docs/checks.md) | What is checked after each edit, and adding your own commands |
 | [Permissions](docs/permissions.md) | Modes, allow and deny rules, plan mode and rewind |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |

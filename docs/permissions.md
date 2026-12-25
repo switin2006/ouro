@@ -69,6 +69,7 @@ Rules go in a settings file, under `permissions`:
 | `Python` | Running Python snippets (`code_exec`) |
 | `WebFetch(site)` | Fetching pages from that site and its subdomains |
 | `WebSearch` | Searching the web |
+| `Mcp(server)` | Every tool of that [MCP server](mcp.md); `Mcp(github__get_*)` covers some of them |
 | `Remember` | Saving [notes](memory.md#notes) for later conversations |
 
 - `*` matches anything, including `/`. Paths are relative to the project.
@@ -95,6 +96,7 @@ A project you downloaded can bring its own `.ouro` folder. So Ouro shows you wha
 - the modes `accept-edits` and `bypass`
 - [check commands](checks.md#your-own-checks)
 - [hooks](extending.md#hooks)
+- [MCP servers](mcp.md), also those in `.mcp.json`
 
 If you say no, only those parts are ignored; `ask` and `deny` rules count either way. You're asked again when the file changes. With `ouro -p` in a script, nobody can answer, so they are ignored until you agreed once in a terminal. Your own `~/.ouro/settings.json` needs no trust.
 
