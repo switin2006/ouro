@@ -15,6 +15,7 @@ import sys
 import json
 import asyncio
 import argparse
+import re
 import shlex
 import signal
 import subprocess
@@ -112,7 +113,7 @@ from ouro.session import (
 from ouro.tool_registry import (
     get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
 )
-from ouro.utils import attach, notes, plans, proof, repo_map, todos
+from ouro.utils import attach, extend, notes, plans, proof, repo_map, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
 from ouro.utils.secure_fs import SecurityError, find_program, resolve_path
 from ouro.utils.stop import stops
@@ -155,6 +156,7 @@ TOOL_ICONS = {
     "question_tool":    "❓",
     "todo_write":       "📝",
     "exit_plan_mode":   "📋",
+    "use_skill":        "📘",
     "code_exec":        "🐍",
     "spawn_agent":      "🤖",
     "prove_fix":        "🧪",
@@ -699,7 +701,8 @@ class InputCompleter(Completer):
     def get_completions(self, document, complete_event):
         before = document.text_before_cursor
         if before.startswith("/") and " " not in before:
-            for command in COMMANDS:
+            own = {f"/{name}" for kind in ("commands", "skills") for name in extend.find(kind)[0]}
+            for command in sorted(own.union(COMMANDS)):
                 if command.startswith(before.lower()):
                     yield Completion(command, start_position=-len(before))
             return
@@ -1092,7 +1095,7 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
         continue_conversation(agent)
 
     stopped = stops()
-    answered = run_request(agent, attach_files(task), COLOR, approve_call=approve, can_ask=can_ask,
+    answered = run_request(agent, attach_files(extend.expand(task) or task), COLOR, approve_call=approve, can_ask=can_ask,
                            show_answer=lambda text, color: print(text, flush=True))
     if refused:
         console.print("[yellow]Ouro needed to change files or run commands, and nobody was there to allow it. "
@@ -1242,6 +1245,14 @@ async def main_loop(resume: bool = False, mode: str = None):
                 continue
 
 
+
+            # The user's own commands and skills
+            if re.fullmatch(r"/[\w-]+", user_input.split()[0]):
+                expanded = extend.expand(user_input)
+                if expanded is None:
+                    console.print(f"[red]There is no command {escape(user_input.split()[0])}.[/red] [dim]/help shows them all.[/dim]")
+                    continue
+                user_input = expanded
 
             # ── Agent Chat ───────────────────────────────────────────
             console.print("")

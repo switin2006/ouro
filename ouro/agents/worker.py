@@ -10,16 +10,25 @@ conversation and step limit (Config.WORKER_MAX_TURNS). There are two types:
            of the main agent's work) or save notes.
   explore  can only search and read. It is quick and safe, and keeps a long
            search out of the main agent's context.
+
+Users can define more in .ouro/agents (see utils/extend.py). Each is one of
+these two types with instructions of its own.
 """
 from typing import Generator
 
 from ouro import tool_registry
 from ouro.agents.core import AgentCore
+from ouro.utils import extend
 from ouro.utils.config import AgentEvent, Config
 
 TYPES = ("general", "explore")
 NOT_FOR_WORKERS = frozenset({"spawn_agent", "prove_fix", "todo_write", "exit_plan_mode", "remember"})
 READ_ONLY = frozenset({"repo_map", "read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"})
+
+
+def types() -> list:
+    """The two types and the user's own subagents."""
+    return [*TYPES, *(name for name in extend.find("agents")[0] if name not in TYPES)]
 
 
 def _excluded(agent_type: str) -> frozenset:
@@ -35,7 +44,11 @@ class WorkerAgent(AgentCore):
 
     def __init__(self, agent_type: str = "general", **kwargs):
         if agent_type not in TYPES:
-            raise ValueError(f"unknown agent type {agent_type!r}; choose one of: {', '.join(TYPES)}")
+            custom = extend.find("agents")[0].get(agent_type)
+            if custom is None:
+                raise ValueError(f"unknown agent type {agent_type!r}; choose one of: {', '.join(types())}")
+            self.instructions = custom.text
+            agent_type = custom.settings.get("type", "explore")
         self.role = agent_type
         self.excluded_tools = _excluded(agent_type)
         super().__init__(**kwargs)

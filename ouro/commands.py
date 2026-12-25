@@ -1,6 +1,6 @@
 """
 Terminal commands that show or change something about the session:
-/init /model /resume /context /cost /doctor /export
+/init /model /resume /context /cost /doctor /export /commands /skills /agents /hooks
 
 Each takes (agent, rest of the line, console). A command that wants Ouro to do
 some work returns the request to send; the others return "".
@@ -16,7 +16,7 @@ from typing import List, NamedTuple
 from rich.markup import escape
 
 from ouro import __version__, permissions, session
-from ouro.utils import file_state, notes, plans, repo_map, secure_fs, todos
+from ouro.utils import extend, file_state, notes, plans, repo_map, secure_fs, todos
 from ouro.utils.config import Config
 from ouro.utils.llm import extra_body, make_client
 from ouro.utils.paths import DATA, ENV_FILE
@@ -165,7 +165,7 @@ def context(agent, rest: str, console) -> str:
     memory = agent.memory
     visible = memory._visible()
     system = memory.system_prompt["content"]
-    extras = {"Project map": repo_map.for_prompt(), "Remembered notes": notes.for_prompt(), NOTES_FILE: project_notes()}
+    extras = {"Skills and subagents": extend.for_prompt(), "Project map": repo_map.for_prompt(), "Remembered notes": notes.for_prompt(), NOTES_FILE: project_notes()}
     extras = {name: _tokens(text) for name, text in extras.items() if text and text in system}
     size = memory._estimate_tokens
     rows = [
@@ -241,6 +241,8 @@ def examine(client=None) -> List[Finding]:
     found.append(Finding("ok", "Syntax checks after edits: Python, JSON, TOML" + "".join(f", {n}" for n in others)))
     current = permissions.settings()
     found += [Finding("problem", f"Settings: {text}", "Correct the file") for text in current.problems]
+    for kind in extend.KINDS:
+        found += [Finding("problem", text, "Correct the file") for text in extend.find(kind)[1]]
     if current.untrusted:
         found.append(Finding("note", "Some settings of this project aren't used, because you haven't agreed to them",
                              "Start ouro here and answer the question"))
@@ -315,8 +317,51 @@ def export(agent, rest: str, console) -> str:
     return ""
 
 
+# ── /commands /skills /agents /hooks ───────────────────────────────
+
+EXAMPLES = {"commands": "fix-issue.md", "skills": "release/SKILL.md", "agents": "reviewer.md"}
+
+
+def _show(kind: str, console) -> str:
+    found, problems = extend.find(kind)
+    for extra in found.values():
+        where = "yours" if extra.personal else "project"
+        name = f"/{extra.name}" if kind == "commands" else extra.name
+        note = ", not used: Ouro has a command with this name" if kind == "commands" and extra.name in built_in() else ""
+        console.print(f"  [bold]{name}[/bold]  {escape(extra.description)}  [dim]({where}{note})[/dim]", highlight=False)
+    for problem in problems:
+        console.print(f"  [yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
+    if not found:
+        console.print(f"[dim]No {kind} yet.[/dim]")
+    console.print(f"[dim]Add one as .ouro/{kind}/{EXAMPLES[kind]}, or in {escape(str(DATA / kind))} for every project.[/dim]",
+                  highlight=False)
+    return ""
+
+
+def built_in() -> set:
+    from ouro.cli import COMMANDS
+    return {command[1:] for command in COMMANDS}
+
+
+def show_hooks(agent, rest: str, console) -> str:
+    current = permissions.settings()
+    for hook in current.hooks:
+        console.print(f"  [bold]{hook.event}[/bold]{f' {escape(hook.rule.text)}' if hook.rule else ''}: "
+                      f"{escape(hook.run)}  [dim]{escape(hook.source)}[/dim]", highlight=False)
+    if not current.hooks:
+        console.print("[dim]No hooks yet.[/dim]")
+    if current.untrusted:
+        console.print("[yellow]Some of this project's settings aren't used, because you haven't agreed to them.[/yellow]")
+    console.print('[dim]Add them under "hooks" in .ouro/settings.json; docs/extending.md explains how.[/dim]')
+    return ""
+
+
 HANDLERS = {"/init": init, "/model": model, "/resume": resume, "/context": context, "/cost": cost,
-            "/doctor": doctor, "/export": export}
+            "/doctor": doctor, "/export": export,
+            "/commands": lambda agent, rest, console: _show("commands", console),
+            "/skills": lambda agent, rest, console: _show("skills", console),
+            "/agents": lambda agent, rest, console: _show("agents", console),
+            "/hooks": show_hooks}
 HELP = {
     "/init": "Explore the project and write its AGENTS.md: how to run, test and change it",
     "/model [name]": "Show the model, find others, or switch to one",
@@ -325,4 +370,8 @@ HELP = {
     "/cost": "Show the totals of this session",
     "/doctor": "Check the key, the model and the settings, and say how to fix what's wrong",
     "/export [file.md]": "Save the conversation as a file",
+    "/commands": "Show your own commands, from .ouro/commands",
+    "/skills": "Show the skills Ouro can use, from .ouro/skills",
+    "/agents": "Show your own subagents, from .ouro/agents",
+    "/hooks": "Show the commands that run by themselves",
 }

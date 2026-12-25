@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import permissions, tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
-from ouro.utils import checks, hooks, plans, proof, todos
+from ouro.utils import checks, extend, hooks, plans, proof, todos
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import COMPACT_AT, ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -160,6 +160,7 @@ class AgentCore:
             stream:    Also yield replies piece by piece, as `text` events.
         """
         self.stream = stream
+        self.instructions = getattr(self, "instructions", "")       # of a subagent the user defined
         self._stopped = False       # the last request was interrupted
 
         self.client = client if client is not None else make_client(hf_token)
@@ -370,9 +371,13 @@ class AgentCore:
         if planning == self._planning and not force:
             return
         self._planning = planning
-        hidden = permissions.CHANGE_TOOLS if planning else {"exit_plan_mode"}
+        hidden = set(permissions.CHANGE_TOOLS) if planning else {"exit_plan_mode"}
+        if not extend.find("skills")[0]:
+            hidden.add("use_skill")
         self.tools = [t for t in self.all_tools if t["function"]["name"] not in hidden]
         self.system_prompt = get_system_prompt(self.role, proof=self.proves, plan=planning and self.role == "main")
+        if self.instructions:
+            self.system_prompt["content"] += f"\n\nYOUR JOB\n{self.instructions}"
         self.memory.set_system_prompt(self.system_prompt)
 
     def _hold_for_proof(self, tool_calls_data: list) -> bool:

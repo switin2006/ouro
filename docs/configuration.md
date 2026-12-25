@@ -39,6 +39,7 @@ Parallel tool calls (4) are set in code.
 | `ouro -p "task"` | Do one task, print the answer and quit. Asks for approval if it runs in a terminal, otherwise refuses changes |
 | `ouro -p "task" --yes` | The same, but allows every file change and command (`bypass` mode). Only for projects you trust |
 | `ouro --review` | Have a second agent look for mistakes in the changes since the last commit; `--review "the login"` sets a focus |
+| `ouro --doctor` | Check the key, the model and the settings, and say how to fix what's wrong |
 | `ouro --mode plan` | Start in a permission mode: `default`, `accept-edits`, `plan` or `bypass`; see [Permissions](permissions.md) |
 | `ouro-logs` | List recent sessions; `ouro-logs latest --follow` watches the current one |
 
@@ -59,6 +60,16 @@ Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permi
 | `/permissions` | Show the mode, your rules and the settings files |
 | `/approvals` | Show what you always allow; `/approvals clear` resets it |
 | `/review [focus]` | A second agent looks for mistakes in the changes; see [Proofs and reviews](proofs.md) |
+| `/security-review [focus]` | The same, but only for security problems |
+| `/plan <task>` | Plan a task first; `/plan`, `/plan list`, `/plan edit` and `/plan run` work with [saved plans](permissions.md#plan-mode) |
+| `/init [extra wishes]` | Explore the project and write or improve its `AGENTS.md` |
+| `/model [name]` | Show the model, list those with a name like it, or switch until you close Ouro |
+| `/resume` | Go back to one of the earlier conversations in this folder; the newest 30 are kept |
+| `/context` | Show what fills the model's memory |
+| `/cost` | Show the totals of this session |
+| `/doctor` | Check the key, the model and the settings |
+| `/export [file.md]` | Save the conversation as a Markdown file |
+| `/commands`, `/skills`, `/agents`, `/hooks` | Show what you added; see [Extending](extending.md) |
 | `/proof [file.md]` | Save a report of the last proof |
 | `/compact` | Summarize the conversation so far to make room |
 | `/remember [personal] <fact>` | Save a note about this project, or for every project |
@@ -72,6 +83,8 @@ Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permi
 Exit codes of `ouro -p`: `0` done, `1` failed or not allowed to make a change, `130` stopped with Ctrl+C.
 
 ## Troubleshooting
+
+Start with `ouro --doctor`: it finds most problems and says how to fix them.
 
 **`401 Unauthorized`:** check that the right key for your backend is in `.env` and that no old `OPENAI_API_KEY` system variable is overriding it. Restart after editing `.env`.
 

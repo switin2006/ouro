@@ -17,6 +17,9 @@ venv/
 # What Ouro writes when run from this folder
 /runs/
 /plans/
+/commands/
+/skills/
+/agents/
 /sessions/
 /memory/
 /notes.md

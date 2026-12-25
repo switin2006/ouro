@@ -28,12 +28,23 @@ In plan mode, Ouro only reads and searches, then shows you a plan:
 │ 2. Add test_to_kelvin to tests/test_temps.py │
 │ 3. Run pytest                                │
 ╰──────────────────────────────────────────────╯
-  a = yes, and let file changes through   y = yes, ask about each change   N = no, keep planning
+  a = yes, and let file changes through   y = yes, ask about each change   e = edit it first   N = no, keep planning
 ```
 
 - **a** carries it out in `accept-edits` mode, **y** in `default` mode. Either way, Ouro starts right away.
+- **e** opens the plan in your editor (`VISUAL` or `EDITOR`, else Notepad or nano), then shows it again.
 - **N** asks what should change, and Ouro revises the plan.
 - With `ouro -p` nobody can answer, so the plan is the answer and nothing changes.
+
+Plans are saved as Markdown files next to your `.env` file, in `plans/`. While Ouro carries one out, the plan stays in its instructions, even if a long conversation is summarized.
+
+```
+/plan add a dark mode      switch to plan mode and plan this
+/plan                      show the latest plan
+/plan list                 show the saved plans
+/plan edit 2               change plan 2 in your editor
+/plan run 2                carry out plan 2
+```
 
 ## Rules
 
@@ -83,6 +94,7 @@ A project you downloaded can bring its own `.ouro` folder. So Ouro shows you wha
 - `allow` rules
 - the modes `accept-edits` and `bypass`
 - [check commands](checks.md#your-own-checks)
+- [hooks](extending.md#hooks)
 
 If you say no, only those parts are ignored; `ask` and `deny` rules count either way. You're asked again when the file changes. With `ouro -p` in a script, nobody can answer, so they are ignored until you agreed once in a terminal. Your own `~/.ouro/settings.json` needs no trust.
 

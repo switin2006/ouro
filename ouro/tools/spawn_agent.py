@@ -1,11 +1,10 @@
 import json
-from typing import Literal
 
 from ouro.utils.schema_helper import tool
 
 
 @tool
-def spawn_agent(task: str, agent_type: Literal["explore", "general"] = "explore", context: str = "") -> str:
+def spawn_agent(task: str, agent_type: str = "explore", context: str = "") -> str:
     """
     Starts a subagent for a self-contained part of the work. It has its own
     conversation, so its tool calls don't fill yours; only its final answer comes back.
@@ -16,6 +15,7 @@ def spawn_agent(task: str, agent_type: Literal["explore", "general"] = "explore"
       would touch, when that takes many searches.
     - general: can also edit files and run commands. Use it for an independent
       side task, such as writing tests for a module that is already done.
+    - Any others that your instructions list under MORE SUBAGENTS.
 
     RULES:
     1. The subagent starts with no memory of this conversation. Put everything it
@@ -24,7 +24,7 @@ def spawn_agent(task: str, agent_type: Literal["explore", "general"] = "explore"
     3. Don't use it for a single search or read; call that tool yourself.
 
     :param task: A clear, self-contained description of the task and what to report back.
-    :param agent_type: 'explore' (read-only, the default) or 'general' (can change files).
+    :param agent_type: 'explore' (read-only, the default), 'general' (can change files) or a listed one.
     :param context: Background it needs: file names, earlier findings, constraints.
     """
     result = {"status": "failed", "task": task, "agent_type": agent_type, "answer": "",
@@ -37,9 +37,9 @@ def spawn_agent(task: str, agent_type: Literal["explore", "general"] = "explore"
     if not task or not task.strip():
         return fail("'task' cannot be empty.")
     # Imported here: the tool registry loads this module while ouro.agents is still loading.
-    from ouro.agents.worker import TYPES, WorkerAgent
-    if agent_type not in TYPES:
-        return fail(f"Unknown agent_type {agent_type!r}. Choose: {', '.join(TYPES)}.")
+    from ouro.agents.worker import WorkerAgent, types
+    if agent_type not in types():
+        return fail(f"Unknown agent_type {agent_type!r}. Choose: {', '.join(types())}.")
 
     try:
         worker = WorkerAgent(agent_type=agent_type)

@@ -22,7 +22,7 @@ flowchart TD
 - **Stopping:** Ctrl+C ends the request, including running commands, everything they started, and subagents. Unfinished tool calls are marked as stopped, so the conversation stays valid and you can go on.
 - **Commands:** they get no keyboard input, so one that asks a question fails instead of waiting forever. When the time limit is reached, the command and everything it started are ended.
 - **Project notes:** if the project has an `AGENTS.md`, its first 8,000 characters are added to the prompt of every request, for subagents too. Your own request comes first. The notes can't skip approvals.
-- **Saved conversations:** after each request the conversation is saved in `sessions/`, next to your `.env` file, one per project. `ouro --continue` loads it; `/clear` deletes it. `/undo` and "always allow" don't carry over. Set `OURO_SESSION_DIR=off` to save nothing.
+- **Saved conversations:** after each request the conversation is saved in `sessions/`, next to your `.env` file, with the newest 30 of each project. `ouro --continue` loads the last one, `/resume` lets you choose, and `/clear` deletes the current one. `/undo` and "always allow" don't carry over. Set `OURO_SESSION_DIR=off` to save nothing.
 - **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
 - **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
 
@@ -81,6 +81,7 @@ flowchart LR
 - There is **one main agent** with one prompt. It hands self-contained parts of the work to subagents, which run the **same loop** with fresh memory and only the `context` the main agent passes them. Only their final answer comes back, so their searching doesn't fill the main agent's memory.
 - **explore** subagents can only list, find, search, read and look things up on the web. Several can run at once.
 - **general** subagents can also edit files and run commands, with your approval as usual. They can't start further subagents, prove fixes, write the to-do list or save notes.
+- You can **define your own** in `.ouro/agents`: one of these two types with your instructions. [Extending](extending.md#subagents)
 - Up to 4 tool calls, subagents included, run **in parallel**. When one of them needs your approval, they run one after another.
 
 ## Tools
@@ -103,6 +104,7 @@ flowchart LR
 | 🧠 | `remember` | Save a note for later conversations | ✅ |
 | 📋 | `exit_plan_mode` | Show you a plan; only in plan mode | |
 | ❓ | `question_tool` | Ask you a clarifying question | |
+| 📘 | `use_skill` | Read a skill, only offered if there are any | |
 | 🤖 | `spawn_agent` | Hand a self-contained task to an explore or general subagent | |
 
 Tools are loaded automatically: drop a function decorated with `@tool` into `ouro/tools/` and it appears on the next start.
@@ -113,13 +115,14 @@ Tools are loaded automatically: drop a function decorated with `@tool` into `our
 ouro/                   The agent, installable with pip
 ├── cli.py              Terminal UI, commands and approval prompt
 ├── session.py          /undo, /rewind, "always allow" and saved conversations
+├── commands.py         /init, /model, /resume, /doctor and other commands
 ├── permissions.py      Permission modes and rules from settings files
 ├── review.py           /review: collects the changes for a second agent
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
-├── tools/              The 17 tools, one file each
-├── utils/              Settings, memory, notes, project map, automatic checks, test strength, prompts, run logs, path sandbox, stopping, proofs
+├── tools/              The 18 tools, one file each
+├── utils/              Settings, memory, notes, project map, automatic checks, hooks, plans, your own commands and skills, test strength, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request
