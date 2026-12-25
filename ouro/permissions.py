@@ -25,7 +25,7 @@ the last one that names a mode wins:
     .ouro/settings.json               the project's, can be shared in git
     .ouro/settings.local.json         yours, for this project only
 
-Allow rules, a freer mode and check commands in the two project files only
+Allow rules, a freer mode, hooks and check commands in the two project files only
 count after the user agreed to them (trust()), and again after every change.
 
 Ouro's file tools can't reach hidden folders such as .ouro, so the model
@@ -79,6 +79,14 @@ class Rule:
 
 
 @dataclass
+class Hook:
+    event: str              # see utils/hooks.py
+    rule: Optional[Rule]    # which tool calls; None for all
+    run: str                # the command
+    source: str
+
+
+@dataclass
 class Settings:
     mode: Optional[str] = None
     allow: List[Rule] = field(default_factory=list)
@@ -86,6 +94,7 @@ class Settings:
     deny: List[Rule] = field(default_factory=list)
     checks: Dict[str, str] = field(default_factory=dict)        # file pattern → command, see utils/checks.py
     check_files: bool = True
+    hooks: List[Hook] = field(default_factory=list)
     untrusted: List[str] = field(default_factory=list)          # settings that wait for the user's trust
     waiting: Dict[str, str] = field(default_factory=dict)       # their files → a hash of the content shown
     problems: List[str] = field(default_factory=list)
@@ -110,6 +119,36 @@ def parse_rule(text: str, source: str) -> Rule:
     if pattern not in ("", "*", "**") and found.group(1).lower() in NO_PATTERN:
         raise ValueError(f"{text!r}: {found.group(1)} takes no pattern")      # else it would cover every use
     return Rule(str(text).strip(), found.group(1).lower(), "" if pattern in ("*", "**") else pattern, source)
+
+
+def _hooks(data, source: str, problems: List[str]) -> List[Hook]:
+    """The "hooks" part of a settings file."""
+    from ouro.utils.hooks import EVENTS
+
+    if not isinstance(data, dict):
+        problems.append(f"{source}: \"hooks\" must be an object")
+        return []
+    found = []
+    for event, entries in data.items():
+        if event not in EVENTS:
+            problems.append(f"{source}: unknown hook {event!r}; use one of {', '.join(EVENTS)}")
+            continue
+        for entry in entries if isinstance(entries, list) else [entries]:
+            entry = {"run": entry} if isinstance(entry, str) else entry
+            command = entry.get("run") if isinstance(entry, dict) else None
+            if not isinstance(command, str) or not command.strip():
+                problems.append(f"{source}: a {event} hook needs \"run\": the command")
+                continue
+            try:
+                rule = parse_rule(entry["match"], source) if entry.get("match") else None
+            except ValueError as e:         # without its rule it would run for everything
+                problems.append(f"{source}: {e}")
+                continue
+            if rule and not event.endswith("_tool"):
+                problems.append(f"{source}: a {event} hook can't have a \"match\"")
+                continue
+            found.append(Hook(event, rule, command.strip(), source))
+    return found
 
 
 def _trusted() -> Dict[str, str]:
@@ -171,6 +210,10 @@ def load() -> Settings:
             settings.problems.append(f"{path}: \"checks\" must be false, or an object such as {{\"*.py\": \"ruff check {{file}}\"}}")
         else:
             settings.checks.update({p: c for p, c in checks.items() if allowed(f"run after changes to {p}: {c}")})
+        for hook in _hooks(data.get("hooks", {}), str(path), settings.problems):
+            when = f"{hook.event}{f' {hook.rule.text}' if hook.rule else ''}"
+            if allowed(f"run at {when}: {hook.run}"):
+                settings.hooks.append(hook)
         mode = permissions.get("mode", permissions.get("defaultMode"))
         if mode is not None:
             if mode in MODES:
@@ -283,6 +326,11 @@ def _matches(rule: Rule, tool_name: str, args: dict, deny: bool) -> bool:
         site = rule.pattern.lower().removeprefix("domain:")
         return host == site or host.endswith("." + site)
     return True
+
+
+def matches(rule: Rule, tool_name: str, args: dict) -> bool:
+    """Whether a hook's rule covers a tool call, also as one part of a longer command."""
+    return _matches(rule, tool_name, args, deny=True)
 
 
 def _first(rules: List[Rule], tool_name: str, args: dict, deny: bool = False) -> Optional[Rule]:

@@ -551,6 +551,8 @@ def print_permissions() -> None:
             console.print(f"  {kind:5}  {escape(rule.text)}  [dim]{escape(rule.source)}[/dim]", highlight=False)
     if not (current.deny or current.ask or current.allow):
         console.print("  [dim]No rules.[/dim]")
+    for hook in current.hooks:
+        console.print(f"  hook   {hook.event}{f' {escape(hook.rule.text)}' if hook.rule else ''}: {escape(hook.run)}", highlight=False)
     for pattern, command in current.checks.items():
         console.print(f"  check  {escape(pattern)}: {escape(command)}", highlight=False)
     for text in current.untrusted:
@@ -793,6 +795,17 @@ def print_checks(raw: str) -> None:
         console.print(f"    [yellow]⚠ {escape(str(problem))}[/yellow]", highlight=False)
 
 
+def print_hook_failures(raw: str) -> None:
+    if '"hooks_failed"' not in raw:
+        return
+    try:
+        found = json.loads(raw).get("hooks_failed")
+    except (ValueError, AttributeError):
+        return
+    if found:
+        console.print(f"    [yellow]⚠ {escape(str(found))}[/yellow]", highlight=False)
+
+
 def strength_lines(found) -> list:
     """How many deliberate mistakes the test noticed, for the proof card."""
     if not found:
@@ -978,6 +991,7 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
                                 print_proof(event.content)
                             elif event.tool_name == "todo_write":
                                 print_todos(event.content)
+                            print_hook_failures(event.content)
                             print_tool_result_summary(event.tool_name, event.content)
                         live.update(thinking())
 

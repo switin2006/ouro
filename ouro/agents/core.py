@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import permissions, tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
-from ouro.utils import checks, plans, proof, todos
+from ouro.utils import checks, hooks, plans, proof, todos
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import COMPACT_AT, ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -449,6 +449,16 @@ class AgentCore:
         self._follow_mode(force=True)      # AGENTS.md or the mode may have changed since the last request
         self.runlog.event("request", content=user_input)
         try:
+            if self.role == "main":
+                outcomes = hooks.fire("before_request", request=user_input)
+                refused = hooks.failures(outcomes)
+                if refused:
+                    self.runlog.event("error", message=refused)
+                    yield AgentEvent(type="error", content=f"The request was not sent. {refused}")
+                    return
+                added = "\n\n".join(o.output for o in outcomes if o.output)
+                if added:
+                    user_input += f"\n\n[Added by the user's hooks]\n{added}"
             yield from self._run(user_input, usage)
         except Stopped:
             self.memory.finish_stopped_request()
@@ -469,10 +479,12 @@ class AgentCore:
         todo_changes = todos.changes()
         may_finish_todos = True     # point out open to-do items, once
         may_fix = any(t["function"]["name"] == "edit_file" for t in self.all_tools)     # point out broken files, once
+        may_hook = self.role == "main"      # let after_answer hooks send it back to work, once
         may_compact = True          # until a summary fails
         if self.proves and not self._stopped:
             proof.current.reset()
-            proof.current.request = user_input.partition("\n\n[Attached by the user with @]")[0]
+            proof.current.request = user_input.partition("\n\n[Attached by the user with @]")[0].partition(
+                "\n\n[Added by the user's hooks]")[0]
         self._stopped = False
 
         for turn in range(1, self.max_turns + 1):
@@ -534,6 +546,19 @@ class AgentCore:
                     if self.stream:
                         yield AgentEvent(type="text_reset", content="")
                     continue
+                if may_hook:
+                    may_hook = False
+                    objection = hooks.failures(hooks.fire("after_answer", request=user_input, answer=answer))
+                    if objection:
+                        # Kept in the conversation: the user should be able to see why it went on.
+                        self.memory.add_message("assistant", answer)
+                        self.memory.add_message("user", f"[Ouro] After your answer, a check of the user failed. {objection}\n"
+                                                "Fix what you caused, then give your final answer again.")
+                        self.runlog.event("nudge", turn=turn, reason="after_answer hook")
+                        yield AgentEvent(type="info", content=f"{objection}")
+                        if self.stream:
+                            yield AgentEvent(type="text_reset", content="")
+                        continue
                 self.memory.add_message("assistant", answer)
                 self.runlog.event("answer", content=answer)
                 if self.role == "main":

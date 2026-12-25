@@ -75,18 +75,18 @@ def _decode(data: Optional[bytes]) -> str:
     return text.replace("\r\n", "\n")
 
 
-def run(command, timeout: float, **options) -> subprocess.CompletedProcess:
+def run(command, timeout: float, input: Optional[bytes] = None, **options) -> subprocess.CompletedProcess:
     """
     Run a command and return its output as text.
 
-    It gets no input, so a program that asks a question fails at once instead
+    Without `input` it gets none, so a program that asks a question fails at once instead
     of waiting for an answer. Raises subprocess.TimeoutExpired after `timeout`
     seconds and Stopped when stop_all() ended it.
     """
     with _lock:
         started_at = _stops
         process = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            command, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             start_new_session=os.name != "nt", **options,
         )
         _running.add(process)
@@ -94,7 +94,7 @@ def run(command, timeout: float, **options) -> subprocess.CompletedProcess:
     # communicate(timeout=...) can hang: on Windows, Python 3.10 may wait for
     # the whole command when Ctrl+C arrives just as the timeout runs out.
     output: queue.Queue = queue.Queue()
-    threading.Thread(target=lambda: output.put(process.communicate()), daemon=True).start()
+    threading.Thread(target=lambda: output.put(process.communicate(input)), daemon=True).start()
     deadline = time.monotonic() + timeout
     try:
         while True:

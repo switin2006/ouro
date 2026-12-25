@@ -201,13 +201,15 @@ def format_for_model(tool_name: str, raw: str, limit: int = None) -> str:
     else:
         lines = []
         for key, value in data.items():
-            if key in ("raw_content",) or value in (None, "", [], {}):
+            if key in ("raw_content", "hooks_failed") or value in (None, "", [], {}):
                 continue
             if isinstance(value, str) and "\n" in value:
                 lines.append(f"{key}:\n{value}")
             else:
                 lines.append(f"{key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}")
         text = "\n".join(lines) or "(no output)"
+    if data.get("hooks_failed") and data["hooks_failed"] not in text:
+        text += f"\n\n{data['hooks_failed']}"
     return shorten(text, limit)
 
 def _unread(file_path) -> str:
@@ -250,6 +252,23 @@ def _checked(raw: str, path: str, name: str) -> str:
     return json.dumps(data)
 
 
+def _after_hooks(raw: str, tool_name: str, tool_args: dict) -> str:
+    """Run the after_tool hooks; what a failing one says is added for the model and the terminal."""
+    from ouro.utils import hooks
+
+    failed = hooks.failures(hooks.fire("after_tool", tool_name, tool_args, result=raw[:20_000]))
+    if not failed:
+        return raw
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return f"{raw}\n\n{failed}"
+    data["hooks_failed"] = failed
+    return json.dumps(data)
+
+
 def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     """
     Safely executes a tool by name with the provided arguments.
@@ -274,10 +293,14 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     # Gate here so the main agent and subagents share one check: the mode and
     # the rules first (permissions.py), then the user. With no one to ask, it's a no.
     from ouro import permissions
-    from ouro.utils import checks
+    from ouro.utils import checks, hooks
     decision = permissions.decide(tool_name, tool_args if isinstance(tool_args, dict) else {})
     if decision.action == "deny":
         return json.dumps({"status": "failed", "error": decision.reason, "output": decision.reason})
+    stopped = hooks.failures(hooks.fire("before_tool", tool_name, tool_args))
+    if stopped:
+        return json.dumps({"status": "failed", "error": f"Not done. {stopped}", "output": f"Not done. {stopped}",
+                           "hooks_failed": stopped})
     if decision.action == "ask":
         with _approval_lock:
             approved = _approver is not None and _approver(tool_name, tool_args) is True
@@ -302,7 +325,8 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
         # Execute
         result = func(**tool_args)
         
-        return _checked(str(result), changes, str(tool_args.get("file_path"))) if changes else str(result)
+        raw = _checked(str(result), changes, str(tool_args.get("file_path"))) if changes else str(result)
+        return _after_hooks(raw, tool_name, tool_args)
         
     except TypeError as e:
         # Catch argument mismatches (e.g., missing required args)
