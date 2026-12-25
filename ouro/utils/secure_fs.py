@@ -1,5 +1,7 @@
 import os
 import pathlib
+import shutil
+from typing import Optional
 
 # Define the Sandbox Root once
 # resolving strictly to avoid symlink attacks or relative path issues
@@ -23,6 +25,19 @@ BLOCKED_DIRS = {
     "venv",
     "node_modules"
 }
+
+def find_program(name: str) -> Optional[str]:
+    """
+    The full path of an installed program, or None. Never one inside the project:
+    Windows looks in the current folder first, so a project could bring its own "git".
+    """
+    path = shutil.which(name)
+    if not path:
+        return None
+    full = pathlib.Path(path).resolve()
+    here = pathlib.Path(os.getcwd()).resolve()
+    return None if PROJECT_ROOT in full.parents or here in full.parents else str(full)
+
 
 class SecurityError(Exception):
     """Custom exception for security violations."""

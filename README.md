@@ -133,6 +133,7 @@ Now add the label to an issue. After a few minutes there is a pull request, or a
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`" |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project |
+| 🔍 **Checks its own edits** | Finds syntax errors and undefined names right after each change, and runs your linter if you want. [Automatic checks](docs/checks.md) |
 | 🧠 **Remembers** | Summarizes long conversations instead of forgetting them, and keeps notes between sessions. [Memory](docs/memory.md) |
 | 🗺️ **Knows its way around** | Starts with a map of your project's most used files and what they define |
 | ✅ **Shows its plan** | Keeps a to-do list for bigger tasks, which you see as a checklist |
@@ -202,6 +203,7 @@ It has 17 tools: list, find, search, read, write and edit files; run commands an
 - **You approve everything that matters.** File changes, commands and code ask first. Enter means no.
 - **"Always allow" stays narrow.** For a command it covers that exact command and nothing else, until you close Ouro.
 - **Your own rules** in `.ouro/settings.json`, such as `"allow": ["Bash(pytest*)"]` or `"deny": ["Edit(migrations/**)"]`. Deny always wins, and an allowed command can't carry a second one. [Permissions](docs/permissions.md)
+- **Downloaded projects can't loosen your settings.** If a project brings its own rules or commands, Ouro shows them and asks first.
 - **Plan first** with Shift+Tab: Ouro only reads, then shows a plan for you to accept or change.
 - **File tools stay in your project** and can't read `.env`, `.git` or other hidden files.
 - **Approved commands are not sandboxed** in the terminal. They can do anything your account can, so read them first.
@@ -217,6 +219,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 |---|---|
 | [How it works](docs/how-it-works.md) | The agent loop, memory, proofs, subagents, tools and code structure |
 | [Memory](docs/memory.md) | Long conversations, notes, `@file` and the project map |
+| [Automatic checks](docs/checks.md) | What is checked after each edit, and adding your own commands |
 | [Permissions](docs/permissions.md) | Modes, allow and deny rules, plan mode and rewind |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |
 | [GitHub helper](docs/github-helper.md) | From a labeled issue to a pull request: setup, safety and limits |

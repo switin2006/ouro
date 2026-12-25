@@ -54,10 +54,13 @@ def _hidden(path: str) -> bool:
 
 def _from_git(root: str) -> Optional[List[str]]:
     """Files git knows or would add, so ignored ones are left out. None without git."""
+    git = secure_fs.find_program("git")
+    if not git:
+        return None
     try:
         # fsmonitor off: a project's own git settings must not start a program here
         done = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"],
+            [git, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"],
             cwd=root, capture_output=True, stdin=subprocess.DEVNULL, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None

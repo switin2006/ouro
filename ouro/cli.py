@@ -462,6 +462,10 @@ def print_permissions() -> None:
             console.print(f"  {kind:5}  {escape(rule.text)}  [dim]{escape(rule.source)}[/dim]", highlight=False)
     if not (current.deny or current.ask or current.allow):
         console.print("  [dim]No rules.[/dim]")
+    for pattern, command in current.checks.items():
+        console.print(f"  check  {escape(pattern)}: {escape(command)}", highlight=False)
+    for text in current.untrusted:
+        console.print(f"  [yellow]not trusted, so not used:[/yellow] {escape(text)}", highlight=False)
     for problem in current.problems:
         console.print(f"  [yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
     console.print("[dim]Settings files, later ones adding to earlier ones:[/dim]")
@@ -552,6 +556,38 @@ def attach_files(message: str) -> str:
     for problem in problems:
         console.print(f"[yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
     return message
+
+
+_declined = set()       # settings the user said no to, so they aren't asked about at every prompt
+
+
+def ask_trust(can_ask: bool = True) -> bool:
+    """
+    Ask before a project's settings may loosen anything or run commands: they
+    may have come with the project. Returns True if the user agreed.
+    """
+    current = permissions.settings()
+    shown = tuple(sorted(current.waiting.items()))
+    if not current.untrusted or shown in _declined:
+        return False
+    if not can_ask:
+        console.print("[yellow]⚠ Some settings of this project were ignored, because you haven't agreed to them yet. "
+                      "Start ouro in this folder to see them.[/yellow]")
+        return False
+    console.print(Panel("\n".join(escape(text) for text in current.untrusted),
+                        title="[bold yellow]⚠ This project's settings want to[/bold yellow]", border_style="yellow"))
+    for path in current.waiting:
+        console.print(f"  [dim]{escape(path)}[/dim]", highlight=False)
+    try:
+        agreed = console.input("  [bold yellow]Do you trust them? (y/N) ❯ [/bold yellow]").strip().lower() in ("y", "yes")
+    except EOFError:
+        agreed = False
+    if agreed:
+        permissions.trust(current)
+        return True
+    _declined.add(shown)
+    console.print("  [dim]Ignored. Everything else in the file still counts. /permissions shows what is in use.[/dim]")
+    return False
 
 
 COMMANDS = ("/approvals", "/clear", "/compact", "/cwd", "/help", "/memory", "/mode", "/permissions",
@@ -657,6 +693,16 @@ def print_diff(raw: str) -> None:
         console.print(format_diff(result["diff"]))
 
 
+def print_checks(raw: str) -> None:
+    """Problems the automatic check found after a file change. Ouro sees them too."""
+    try:
+        found = json.loads(raw).get("checks") or []
+    except (ValueError, AttributeError):
+        return
+    for problem in found:
+        console.print(f"    [yellow]⚠ {escape(str(problem))}[/yellow]", highlight=False)
+
+
 def print_proof(raw: str) -> None:
     """The test's result before and after the fix, as Ouro saw it."""
     try:
@@ -748,6 +794,9 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
                         with paused():
                             if event.tool_name == "edit_file":
                                 print_diff(event.content)
+                                print_checks(event.content)
+                            elif event.tool_name == "write_file":
+                                print_checks(event.content)
                             elif event.tool_name == "spawn_agent":
                                 print_worker_result(event.content)
                             elif event.tool_name == "prove_fix":
@@ -812,6 +861,8 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
     console = Console(stderr=True)
     can_ask = sys.stdin is not None and sys.stdin.isatty()
     refused = []
+    if ask_trust(can_ask):
+        console.print("[dim]✓ Trusted.[/dim]")
     settings = permissions.start("bypass" if allow_all else mode)
     for problem in settings.problems:
         console.print(f"[yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
@@ -853,6 +904,7 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
 
 async def main_loop(resume: bool = False, mode: str = None):
     all_schemas = get_all_tool_schemas(refresh=True)
+    ask_trust()
     settings = permissions.start(mode)
     print_banner(tool_count=len(all_schemas))
     for problem in settings.problems:
@@ -897,6 +949,7 @@ async def main_loop(resume: bool = False, mode: str = None):
 
     while True:
         try:
+            ask_trust()         # the settings may have changed
             user_input = await session.prompt_async(prompt_text, style=prompt_style, default=typed)
             typed = ""
             user_input = user_input.strip()

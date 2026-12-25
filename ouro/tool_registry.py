@@ -223,6 +223,33 @@ def _unread(file_path) -> str:
         return ""       # the tool itself reports a bad path
 
 
+def _path_of(tool_args: dict) -> str:
+    from ouro.utils.secure_fs import SecurityError, resolve_path
+
+    try:
+        return resolve_path(str(tool_args.get("file_path") or ""))
+    except (SecurityError, OSError):
+        return ""
+
+
+def _checked(raw: str, path: str, name: str) -> str:
+    """The result of a file change, with the problems it caused added for the model and the terminal."""
+    from ouro.utils import checks
+
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw
+    if data.get("status") != "success":
+        return raw
+    found = checks.after_edit(path, name)
+    if not found:
+        return raw
+    data["checks"] = found
+    data["output"] = f"{data.get('output', '')}{checks.for_model(name, found)}"
+    return json.dumps(data)
+
+
 def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     """
     Safely executes a tool by name with the provided arguments.
@@ -247,6 +274,7 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
     # Gate here so the main agent and subagents share one check: the mode and
     # the rules first (permissions.py), then the user. With no one to ask, it's a no.
     from ouro import permissions
+    from ouro.utils import checks
     decision = permissions.decide(tool_name, tool_args if isinstance(tool_args, dict) else {})
     if decision.action == "deny":
         return json.dumps({"status": "failed", "error": decision.reason, "output": decision.reason})
@@ -257,6 +285,10 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
             return json.dumps({"status": "failed", "error": "User rejected this tool call."})
     if tool_name in CONFIRM_TOOLS and _change_listener is not None:
         _change_listener(tool_name, tool_args)
+
+    changes = _path_of(tool_args) if tool_name in ("edit_file", "write_file") else ""
+    if changes:
+        checks.before_edit(changes)
 
     # 3. Get the function
     func = tool_map[tool_name]
@@ -270,7 +302,7 @@ def execute_tool_call(tool_name: str, tool_args: dict) -> str:
         # Execute
         result = func(**tool_args)
         
-        return str(result)
+        return _checked(str(result), changes, str(tool_args.get("file_path"))) if changes else str(result)
         
     except TypeError as e:
         # Catch argument mismatches (e.g., missing required args)

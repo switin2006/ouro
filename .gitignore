@@ -21,6 +21,7 @@ venv/
 /memory/
 /notes.md
 /settings.json
+/trusted.json
 .ouro/settings.local.json
 
 # Benchmark: downloaded tasks, grader files and raw results

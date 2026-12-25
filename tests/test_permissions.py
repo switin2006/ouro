@@ -22,6 +22,7 @@ def rules(sandbox, monkeypatch, tmp_path):
         data = {"permissions": {**lists, **({"mode": mode} if mode else {})}}
         (sandbox / ".ouro").mkdir(exist_ok=True)
         (sandbox / ".ouro" / "settings.json").write_text(json.dumps(data), encoding="utf-8")
+        permissions.trust(permissions.settings())
         return permissions.settings()
     yield write
     permissions.set_mode("default")

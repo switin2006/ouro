@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import permissions, tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
-from ouro.utils import proof, todos
+from ouro.utils import checks, proof, todos
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import COMPACT_AT, ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -442,6 +442,8 @@ class AgentCore:
         """
         usage = Usage()
         start = time.time()
+        if self.role == "main":
+            checks.reset()
         self._follow_mode(force=True)      # AGENTS.md or the mode may have changed since the last request
         self.runlog.event("request", content=user_input)
         try:
@@ -464,6 +466,7 @@ class AgentCore:
         may_remind = True       # ask for the passing test after it, once
         todo_changes = todos.changes()
         may_finish_todos = True     # point out open to-do items, once
+        may_fix = any(t["function"]["name"] == "edit_file" for t in self.all_tools)     # point out broken files, once
         may_compact = True          # until a summary fails
         if self.proves and not self._stopped:
             proof.current.reset()
@@ -509,6 +512,14 @@ class AgentCore:
                     may_remind = False
                     note = proof.FINISH_NOTE
                     self.runlog.event("nudge", turn=turn, reason="missing the proof")
+                    if self.stream:
+                        yield AgentEvent(type="text_reset", content="")
+                    continue
+                broken = checks.still_open() if may_fix else ""
+                if broken:
+                    may_fix = False
+                    note = checks.OPEN_NOTE.format(problems=broken)
+                    self.runlog.event("nudge", turn=turn, reason="problems in changed files")
                     if self.stream:
                         yield AgentEvent(type="text_reset", content="")
                     continue

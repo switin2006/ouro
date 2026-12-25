@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Software Development",
 ]
 dynamic = ["version"]
-dependencies = ["openai>=1.40.0", "python-dotenv", "rich", "prompt_toolkit"]
+dependencies = ["openai>=1.40.0", "python-dotenv", "rich", "prompt_toolkit", "pyflakes"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

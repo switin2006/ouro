@@ -21,6 +21,7 @@ Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 | `OURO_BASH_TIMEOUT_MS` | `120000` | Default timeout for shell commands |
 | `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
 | `OURO_REPO_MAP` | on | `off` leaves the [project map](memory.md#project-map) out of the prompt |
+| `OURO_CHECKS` | on | `off` turns [automatic checks](checks.md) off |
 | `OURO_VARIANT` | `v001` | Prompt version to use, a folder in `ouro/variants/` |
 | `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
 | `OURO_SESSION_DIR` | `sessions/` next to the `.env` file | Where conversations are saved for `--continue`; `off` saves nothing |

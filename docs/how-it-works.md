@@ -49,6 +49,10 @@ flowchart LR
 
 Ouro remembers which files the model has read in the conversation, and when. An edit to a file it never read, or that changed since, through a command, you or `/undo`, is refused before you're asked to approve it, and the model is told to read the file again. This stops edits based on a guess or an outdated copy. New files can always be created.
 
+## Checking after editing
+
+After each file change, Ouro checks the file for syntax errors and, in Python, for names that don't exist, and adds new problems to the result the model gets. Projects can add their own commands, such as a linter. If a changed file is still broken when the model wants to answer, it is reminded once. Details: [Automatic checks](checks.md).
+
 ## Permission modes and plan mode
 
 Every tool call passes one check before anything runs: deny rules, then the mode, then ask and allow rules from the settings files, then you. The main agent and subagents share it. In plan mode the model is only offered the reading tools and `exit_plan_mode`, and a change it calls anyway is refused. When you accept the plan, the mode changes and the same request goes on with the editing tools. Details: [Permissions](permissions.md).
@@ -116,7 +120,7 @@ ouro/                   The agent, installable with pip
 ├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
 ├── tools/              The 17 tools, one file each
-├── utils/              Settings, memory, notes, project map, prompts, run logs, path sandbox, stopping, proofs
+├── utils/              Settings, memory, notes, project map, automatic checks, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request

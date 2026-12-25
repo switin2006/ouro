@@ -25,17 +25,21 @@ the last one that names a mode wins:
     .ouro/settings.json               the project's, can be shared in git
     .ouro/settings.local.json         yours, for this project only
 
+Allow rules, a freer mode and check commands in the two project files only
+count after the user agreed to them (trust()), and again after every change.
+
 Ouro's file tools can't reach hidden folders such as .ouro, so the model
 can't change its own permissions.
 """
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from ouro.utils.paths import DATA
@@ -80,6 +84,10 @@ class Settings:
     allow: List[Rule] = field(default_factory=list)
     ask: List[Rule] = field(default_factory=list)
     deny: List[Rule] = field(default_factory=list)
+    checks: Dict[str, str] = field(default_factory=dict)        # file pattern → command, see utils/checks.py
+    check_files: bool = True
+    untrusted: List[str] = field(default_factory=list)          # settings that wait for the user's trust
+    waiting: Dict[str, str] = field(default_factory=dict)       # their files → a hash of the content shown
     problems: List[str] = field(default_factory=list)
 
 
@@ -104,12 +112,40 @@ def parse_rule(text: str, source: str) -> Rule:
     return Rule(str(text).strip(), found.group(1).lower(), "" if pattern in ("*", "**") else pattern, source)
 
 
+def _trusted() -> Dict[str, str]:
+    """Project settings files the user trusts, with a hash of the content they saw."""
+    try:
+        data = json.loads((DATA / "trusted.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def trust(settings: Settings) -> None:
+    """The user agreed to the settings in `settings.untrusted`. Changed files need a new yes."""
+    known = {**_trusted(), **settings.waiting}
+    DATA.mkdir(parents=True, exist_ok=True)
+    temporary = DATA / "trusted.tmp"
+    temporary.write_text(json.dumps(known, indent=2), encoding="utf-8")
+    os.replace(temporary, DATA / "trusted.json")
+    with _lock:
+        _state["stamp"] = None
+
+
 def load() -> Settings:
-    """Read the three settings files. Problems are collected, never raised."""
+    """
+    Read the three settings files. Problems are collected, never raised.
+
+    A project's files may come from someone else, so what they loosen (allow
+    rules, a freer mode, commands to run) only counts once the user trusts them.
+    What they tighten counts right away.
+    """
     settings = Settings()
+    trusted = _trusted()
     for path in settings_files():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            raw = path.read_bytes()
+            data = json.loads(raw.decode("utf-8-sig"))
         except FileNotFoundError:
             continue
         except (OSError, ValueError) as e:
@@ -119,16 +155,35 @@ def load() -> Settings:
         if not isinstance(permissions, dict):
             settings.problems.append(f"{path}: \"permissions\" must be an object")
             continue
+        digest = hashlib.sha256(raw).hexdigest()
+        trusts = path.parent == DATA or trusted.get(str(path)) == digest
+
+        def allowed(what: str) -> bool:
+            if not trusts:
+                settings.untrusted.append(what)
+                settings.waiting[str(path)] = digest
+            return trusts
+
+        checks = data.get("checks", {})
+        if isinstance(checks, bool):
+            settings.check_files = checks
+        elif not isinstance(checks, dict) or not all(isinstance(c, str) and c.strip() for c in checks.values()):
+            settings.problems.append(f"{path}: \"checks\" must be false, or an object such as {{\"*.py\": \"ruff check {{file}}\"}}")
+        else:
+            settings.checks.update({p: c for p, c in checks.items() if allowed(f"run after changes to {p}: {c}")})
         mode = permissions.get("mode", permissions.get("defaultMode"))
         if mode is not None:
             if mode in MODES:
-                settings.mode = mode
+                if mode in ("default", "plan") or allowed(f"mode: {mode}"):
+                    settings.mode = mode
             else:
                 settings.problems.append(f"{path}: unknown mode {mode!r}; use one of {', '.join(MODES)}")
         for kind in ("allow", "ask", "deny"):
             for text in permissions.get(kind, []) or []:
                 try:
-                    getattr(settings, kind).append(parse_rule(text, str(path)))
+                    rule = parse_rule(text, str(path))
+                    if kind != "allow" or allowed(f"allow: {rule.text}"):
+                        getattr(settings, kind).append(rule)
                 except ValueError as e:
                     settings.problems.append(f"{path}: {e}")
     return settings

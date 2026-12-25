@@ -76,7 +76,17 @@ Rules go in a settings file, under `permissions`:
 
 Later files add their rules to earlier ones, and the last one that names a mode wins. Changes count right away, without a restart. `/permissions` shows the mode, every rule and where it comes from, and any mistakes in the files.
 
-**Ouro can't change these files.** Its file tools never reach hidden folders such as `.ouro`, so the model can't give itself more permissions. A command could still write there, which is one more reason to read commands before you allow them.
+## Trusting a project's settings
+
+A project you downloaded can bring its own `.ouro` folder. So Ouro shows you what its two settings files would loosen, and asks before it uses that:
+
+- `allow` rules
+- the modes `accept-edits` and `bypass`
+- [check commands](checks.md#your-own-checks)
+
+If you say no, only those parts are ignored; `ask` and `deny` rules count either way. You're asked again when the file changes. With `ouro -p` in a script, nobody can answer, so they are ignored until you agreed once in a terminal. Your own `~/.ouro/settings.json` needs no trust.
+
+**Ouro can't change these files.** Its file tools never reach hidden folders such as `.ouro`, so the model can't give itself more permissions. A command could still write there, but then you're asked about the change before it counts.
 
 ## Rewind
 
