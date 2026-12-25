@@ -42,7 +42,9 @@ def default_permissions(monkeypatch, tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def no_notes(monkeypatch, tmp_path_factory):
-    """Tests never read or write the user's own notes."""
-    from ouro.utils import notes
+    """Tests never read or write the user's own notes and plans."""
+    from ouro.utils import notes, plans
 
     monkeypatch.setattr(notes, "DATA", tmp_path_factory.mktemp("notes"))
+    monkeypatch.setattr(plans, "DATA", tmp_path_factory.mktemp("plans"))
+    plans.clear()

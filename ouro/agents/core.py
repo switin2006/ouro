@@ -22,7 +22,7 @@ from typing import Any, Dict, Generator, Optional
 
 from ouro import permissions, tool_registry
 from ouro.tool_registry import execute_tool_call, format_for_model
-from ouro.utils import checks, proof, todos
+from ouro.utils import checks, plans, proof, todos
 from ouro.utils.config import AgentEvent, Config
 from ouro.utils.context import COMPACT_AT, ContextManager
 from ouro.utils.llm import extra_body, make_client
@@ -536,6 +536,8 @@ class AgentCore:
                     continue
                 self.memory.add_message("assistant", answer)
                 self.runlog.event("answer", content=answer)
+                if self.role == "main":
+                    plans.finish()
                 yield AgentEvent(type="answer", content=answer)
                 return
 

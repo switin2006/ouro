@@ -209,6 +209,55 @@ def test_in_plan_mode_the_model_only_sees_reading_tools(rules, monkeypatch):
     assert "edit_file" in names and "exit_plan_mode" not in names
 
 
+def test_an_accepted_plan_is_saved_and_stays_until_it_is_done(rules, monkeypatch):
+    from ouro.utils import plans
+    from ouro.utils.prompts import get_system_prompt
+
+    rules()
+    permissions.set_mode("plan")
+    monkeypatch.setattr(tool_registry, "_plan_handler", lambda plan: ("plan", "add a test"))
+    exit_plan_mode("# Fix the date\n1. invoice.py")
+    monkeypatch.setattr(tool_registry, "_plan_handler", lambda plan: ("default", ""))
+    exit_plan_mode("# Fix the date\n1. invoice.py\n2. a test")
+    assert len(plans.saved()) == 1 and "2. a test" in plans.read(plans.saved()[0])     # the revision replaced it
+    assert "fix-the-date" in plans.saved()[0].name
+    assert "2. a test" in get_system_prompt()["content"] and "2. a test" not in get_system_prompt("general")["content"]
+    reply = NS(choices=[NS(message=NS(content="done", tool_calls=None), finish_reason="stop")], usage=None)
+    plan_before = plans._active
+    agent = main.Agent(client=NS(chat=NS(completions=NS(create=lambda **kw: reply))), log=False)
+    plans.accept(plan_before)
+    list(agent.chat("go on"))
+    assert "ACCEPTED PLAN" not in get_system_prompt()["content"]
+
+
+def test_the_user_can_edit_a_plan_before_accepting(rules, monkeypatch):
+    from ouro.utils import plans
+
+    rules()
+    permissions.set_mode("plan")
+
+    def edit_and_accept(plan):
+        plans.draft().write_text("1. only the docs", encoding="utf-8")
+        return "default", ""
+    monkeypatch.setattr(tool_registry, "_plan_handler", edit_and_accept)
+    result = json.loads(exit_plan_mode("1. everything"))
+    assert result["plan"] == "1. only the docs" and "their version:\n1. only the docs" in result["output"]
+    assert "only the docs" in plans.for_prompt()
+
+
+def test_the_plan_command(rules):
+    from ouro.cli import show_plan
+    from ouro.utils import plans
+
+    rules()
+    assert show_plan("") == "" and permissions.mode() == "default"
+    assert show_plan("run the tests in parallel") == "run the tests in parallel" and permissions.mode() == "plan"
+    plans.save("# First")
+    plans.accept("# First")
+    assert show_plan("run") == "Carry out this plan:\n\n# First" and permissions.mode() == "default"
+    assert show_plan("run 5") == "" and show_plan("list") == ""
+
+
 # ── Rewind ─────────────────────────────────────────────────────────
 
 def test_undo_to_goes_back_several_requests(sandbox):

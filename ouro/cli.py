@@ -15,7 +15,9 @@ import sys
 import json
 import asyncio
 import argparse
+import shlex
 import signal
+import subprocess
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -109,9 +111,9 @@ from ouro.session import (
 from ouro.tool_registry import (
     get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
 )
-from ouro.utils import attach, notes, proof, repo_map, todos
+from ouro.utils import attach, notes, plans, proof, repo_map, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
-from ouro.utils.secure_fs import SecurityError, resolve_path
+from ouro.utils.secure_fs import SecurityError, find_program, resolve_path
 from ouro.utils.stop import stops
 
 # ─────────────────────────────────────────────
@@ -247,6 +249,8 @@ def print_help():
     table.add_row("/rewind",            "Go back to an earlier message: code, conversation or both")
     table.add_row("/mode [name]",       "Show or switch the permission mode: " + ", ".join(permissions.MODES))
     table.add_row("Shift+Tab",          "Switch between default, accept-edits and plan mode")
+    table.add_row("/plan <task>",       "Plan a task first, without changing anything")
+    table.add_row("/plan",              "Show the latest plan; also /plan list, /plan edit and /plan run")
     table.add_row("/permissions",       "Show the mode, your rules and the settings files")
     table.add_row("/approvals",         "Show what you always allow; '/approvals clear' resets it")
     table.add_row("@file",              "Send a file with your message: @app.py, @app.py:10-40 or @folder/")
@@ -440,14 +444,91 @@ def print_worker_result(raw: str) -> None:
     ))
 
 
+def edit_file(path) -> bool:
+    """Open a file in the user's editor and wait until it is closed."""
+    chosen = os.getenv("VISUAL") or os.getenv("EDITOR")
+    if chosen:
+        # On Windows, a path in quotes has to stay one word and lose its quotes.
+        command = [word.strip('"') for word in shlex.split(chosen, posix=os.name != "nt")]
+    else:
+        names = ("notepad",) if os.name == "nt" else ("nano", "vim", "vi")
+        command = [found for name in names if (found := find_program(name))][:1]
+    if not command:
+        console.print("  [yellow]No editor found. Set the EDITOR variable to one.[/yellow]")
+        return False
+    console.print("  [dim]Save the file and close the editor to go on.[/dim]")
+    try:
+        subprocess.run([*command, str(path)])
+    except OSError as e:
+        console.print(f"  [red]The editor didn't start: {escape(str(e))}[/red]")
+        return False
+    return True
+
+
+def show_plan(rest: str) -> str:
+    """
+    /plan: show the latest plan, or work with it. Returns a request to send, or "".
+
+        /plan               show the latest plan
+        /plan list          the saved plans with their numbers
+        /plan edit [n]      change a plan in your editor
+        /plan run [n]       carry out a saved plan
+        /plan <task>        switch to plan mode and plan this task
+    """
+    words, saved = rest.split(), plans.saved()
+    what = words[0].lower() if words else "show"
+    if what not in ("show", "list", "edit", "run") or len(words) > 2 or (len(words) == 2 and not words[1].isdigit()):
+        permissions.set_mode("plan")
+        console.print(f"[{COLOR}]✓ Mode: plan[/{COLOR}] [dim]({permissions.DESCRIBE['plan']})[/dim]")
+        return rest
+    if not saved:
+        console.print("[dim]No plans yet for this project. Type /plan and what you want to do.[/dim]")
+        return ""
+    if what == "list":
+        for n, path in enumerate(saved[:20], 1):
+            console.print(f"  [bold]{n}[/bold]  {escape(path.stem)}", highlight=False)
+        console.print("[dim]/plan show 2 shows one, /plan run 2 carries it out.[/dim]")
+        return ""
+    number = int(words[1]) if len(words) == 2 else 1
+    if not 1 <= number <= len(saved):
+        console.print(f"[red]There is no plan {number}. /plan list shows them.[/red]")
+        return ""
+    path = saved[number - 1]
+    if what == "edit":
+        edit_file(path)
+        return ""
+    text = plans.read(path)
+    if what == "run":
+        if not text:
+            console.print("[red]That plan is empty.[/red]")
+            return ""
+        if permissions.mode() == "plan":
+            permissions.set_mode("default")
+            console.print("[dim]Plan mode is off, so the plan can be carried out. Ouro asks before each change.[/dim]")
+        plans.accept(text)
+        return f"Carry out this plan:\n\n{text}"
+    console.print(Panel(Markdown(text), title=f"[bold {COLOR}]📋 {escape(path.stem)}[/bold {COLOR}]",
+                        border_style=COLOR, padding=(1, 2)))
+    console.print(f"[dim]{escape(str(path))}  ·  /plan run carries it out, /plan edit changes it[/dim]", highlight=False)
+    return ""
+
+
 def ask_about_plan(plan: str):
     """Show Ouro's plan and ask whether to carry it out. Returns (mode, feedback)."""
     console.print(Panel(Markdown(plan), title=f"[bold {COLOR}]📋 Ouro's plan[/bold {COLOR}]",
                         border_style=COLOR, padding=(1, 2)))
+    path = plans.draft()
+    if path:
+        console.print(f"  [dim]Saved as {escape(str(path))}[/dim]", highlight=False)
     console.print("  [bold]a[/bold] = yes, and let file changes through   "
-                  "[bold]y[/bold] = yes, ask about each change   [bold]N[/bold] = no, keep planning")
+                  "[bold]y[/bold] = yes, ask about each change   "
+                  + ("[bold]e[/bold] = edit it first   " if path else "") + "[bold]N[/bold] = no, keep planning")
     try:
         answer = console.input(f"  [bold {COLOR}]Carry out this plan? ❯ [/bold {COLOR}]").strip().lower()
+        if path and answer in ("e", "edit"):
+            if edit_file(path):
+                return ask_about_plan(plans.read(path) or plan)     # show the new version and ask again
+            return ask_about_plan(plan)
         if answer in ("a", "always"):
             return "accept-edits", ""
         if answer in ("y", "yes"):
@@ -595,7 +676,7 @@ def ask_trust(can_ask: bool = True) -> bool:
 
 
 COMMANDS = ("/approvals", "/clear", "/compact", "/cwd", "/help", "/memory", "/mode", "/permissions",
-            "/proof", "/remember", "/review", "/rewind", "/tools", "/undo")
+            "/plan", "/proof", "/remember", "/review", "/rewind", "/tools", "/undo")
 
 
 class InputCompleter(Completer):
@@ -1106,6 +1187,11 @@ async def main_loop(resume: bool = False, mode: str = None):
             if user_input.lower().split()[0] == "/review":
                 review_in_conversation(agent, user_input[len("/review"):].strip())
                 continue
+
+            if user_input.lower().split()[0] == "/plan":
+                user_input = show_plan(user_input[len("/plan"):].strip())
+                if not user_input:
+                    continue
 
             if user_input.lower().split()[0] == "/proof":
                 save_proof(user_input[len("/proof"):].strip())

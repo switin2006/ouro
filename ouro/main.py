@@ -6,7 +6,7 @@ workers that spawn_agent creates; this class is the top-level agent the
 CLI talks to. It can use every tool, including spawn_agent.
 """
 from ouro.agents.core import AgentCore, Usage
-from ouro.utils import file_state, todos
+from ouro.utils import file_state, plans, todos
 
 # Config and AgentEvent live in utils/config.py so other modules can import
 # them without creating circular imports through main.py.
@@ -36,3 +36,4 @@ class Agent(AgentCore):
         """Nothing has been read and nothing is planned yet."""
         file_state.forget()
         todos.clear()
+        plans.clear()
