@@ -37,10 +37,21 @@ cd my-project
 ouro
 ```
 
+Something doesn't work? `ouro --doctor` checks your key, the model and the settings, and says how to fix them.
+
+## What it can do
+
+- **Prove its work:** for a bug fix or a new feature, the same test has to fail before the change and pass after it.
+- **Plan first:** `/plan <task>` only reads your code and shows you a plan to accept, edit or refuse.
+- **Remember:** it summarizes long conversations and keeps notes between sessions. `/init` writes an `AGENTS.md` for your project.
+- **Check the result:** it finds syntax errors right after each edit, and `/review` has a second agent look for mistakes.
+- **Follow your rules:** decide what it may do without asking, and what never ([permissions](https://github.com/switin2006/ouro/blob/main/docs/permissions.md)).
+- **Grow with you:** add your own commands, skills, subagents and hooks ([extending](https://github.com/switin2006/ouro/blob/main/docs/extending.md)), or connect other tools through MCP ([connecting tools](https://github.com/switin2006/ouro/blob/main/docs/mcp.md)).
+
 ## Good to know
 
 - Ouro asks before it changes a file or runs a command. `/undo` takes file changes back.
-- `ouro -p "task"` does one task and quits, and `ouro --continue` goes on with your last conversation.
+- `ouro -p "task"` does one task and quits, with `--output-format json` for scripts. `ouro --continue` goes on with your last conversation.
 - The files it reads are sent to the model provider you chose.
 
 [Full README](https://github.com/switin2006/ouro) · [Use it on GitHub issues](https://github.com/switin2006/ouro/blob/main/docs/github-helper.md) · [How it works](https://github.com/switin2006/ouro/blob/main/docs/how-it-works.md) · [Configuration](https://github.com/switin2006/ouro/blob/main/docs/configuration.md)
