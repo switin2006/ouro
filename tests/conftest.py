@@ -27,6 +27,9 @@ def no_run_logs(monkeypatch):
 
     monkeypatch.setattr(Config, "RUN_LOG_DIR", "off")
     monkeypatch.setattr(Config, "SESSION_DIR", "off")
+    from ouro import session
+
+    session.new_conversation()
 
 
 @pytest.fixture(autouse=True)

@@ -102,11 +102,12 @@ from rich.rule import Rule
 from rich import box
 from rich.markup import escape
 
-from ouro import __version__, permissions, review
+from ouro import __version__, commands, permissions, review
 from ouro.agents import WorkerAgent
 from ouro.main import Agent, AgentEvent, Config
 from ouro.session import (
-    Approvals, UndoHistory, forget_conversation, load_conversation, load_summary, save_conversation,
+    Approvals, UndoHistory, forget_conversation, last_file, load_conversation, load_summary, new_conversation,
+    save_conversation, use,
 )
 from ouro.tool_registry import (
     get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
@@ -259,6 +260,9 @@ def print_help():
     table.add_row("/compact",           "Summarize the conversation so far to make room")
     table.add_row("/review [focus]",    "A second agent looks for mistakes in the changes")
     table.add_row("/proof [file.md]",   "Save a report of the last proof, to share or add to a pull request")
+    table.add_row("/security-review",   "The same, but only for security problems")
+    for command, text in commands.HELP.items():
+        table.add_row(escape(command), text)
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/cwd",               "Show current working directory")
     table.add_row("Ctrl+C",             "Stop what Ouro is doing and keep the conversation")
@@ -675,8 +679,9 @@ def ask_trust(can_ask: bool = True) -> bool:
     return False
 
 
-COMMANDS = ("/approvals", "/clear", "/compact", "/cwd", "/help", "/memory", "/mode", "/permissions",
-            "/plan", "/proof", "/remember", "/review", "/rewind", "/tools", "/undo")
+COMMANDS = tuple(sorted((
+    "/approvals", "/clear", "/compact", "/cwd", "/help", "/memory", "/mode", "/permissions", "/plan", "/proof",
+    "/remember", "/review", "/rewind", "/security-review", "/tools", "/undo", *commands.HANDLERS)))
 
 
 class InputCompleter(Completer):
@@ -859,12 +864,13 @@ def run_review(focus: str = ""):
     return answer
 
 
-def review_in_conversation(agent, focus: str = "") -> None:
-    answer = run_review(focus)
+def review_in_conversation(agent, focus: str = "", security: bool = False) -> None:
+    answer = run_review("\n".join(filter(None, [review.SECURITY if security else "", focus])))
     if not answer:
         return
     print_answer(answer, COLOR)
     agent.memory.add_message("user", "[Ouro] I had a second agent review the current changes"
+                             + (" for security problems" if security else "")
                              + (f", with a focus on: {focus}" if focus else "") + ". Its answer follows.")
     agent.memory.add_message("assistant", f"The review says:\n\n{answer}")
     save(agent)
@@ -1008,12 +1014,14 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
 
 def continue_conversation(agent: Agent) -> bool:
     """Load this project's last conversation into the agent."""
-    messages = load_conversation()
+    path = last_file()
+    messages = load_conversation(path)
     if not messages:
         console.print("[yellow]There is no earlier conversation in this folder, so this is a new one.[/yellow]")
         return False
     agent.memory.restore(messages)
-    agent.memory.set_summary(*load_summary())
+    agent.memory.set_summary(*load_summary(path))
+    use(path)
     agent.memory.finish_stopped_request()       # in case Ouro was closed half-way
     last = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     console.print(f"[dim]↻ Continuing. Your last message was:[/dim] {escape(_one_line(last, 80))}")
@@ -1065,6 +1073,7 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
     except Exception as e:
         print_error(f"{e}\nOuro reads its settings from {ENV_FILE}")
         return 1
+    new_conversation()
     if resume:
         continue_conversation(agent)
 
@@ -1097,6 +1106,7 @@ async def main_loop(resume: bool = False, mode: str = None):
         console.print(f"[dim]Ouro reads its settings from {ENV_FILE}[/dim]")
         return
 
+    new_conversation()
     if resume:
         continue_conversation(agent)
 
@@ -1133,7 +1143,7 @@ async def main_loop(resume: bool = False, mode: str = None):
             ask_trust()         # the settings may have changed
             user_input = await session.prompt_async(prompt_text, style=prompt_style, default=typed)
             typed = ""
-            user_input = user_input.strip()
+            written = user_input = user_input.strip()
 
             if not user_input:
                 continue
@@ -1184,9 +1194,19 @@ async def main_loop(resume: bool = False, mode: str = None):
                 edit_memory(command.lower(), rest.strip())
                 continue
 
-            if user_input.lower().split()[0] == "/review":
-                review_in_conversation(agent, user_input[len("/review"):].strip())
+            if user_input.lower().split()[0] in ("/review", "/security-review"):
+                command, _, rest = user_input.partition(" ")
+                review_in_conversation(agent, rest.strip(), security=command.lower() == "/security-review")
                 continue
+
+            if user_input.lower().split()[0] in commands.HANDLERS:
+                command, _, rest = user_input.partition(" ")
+                before = agent.memory.messages
+                user_input = commands.HANDLERS[command.lower()](agent, rest.strip(), console)
+                if agent.memory.messages is not before:         # /resume: the old places are gone
+                    checkpoints.clear()
+                if not user_input:
+                    continue
 
             if user_input.lower().split()[0] == "/plan":
                 user_input = show_plan(user_input[len("/plan"):].strip())
@@ -1211,7 +1231,7 @@ async def main_loop(resume: bool = False, mode: str = None):
 
             # ── Agent Chat ───────────────────────────────────────────
             console.print("")
-            checkpoints.append({"text": user_input, "messages": len(agent.memory.messages),
+            checkpoints.append({"text": written, "messages": len(agent.memory.messages),
                                 "undo": undo_history.count()})
             run_request(agent, attach_files(user_input), COLOR)
             completer.refresh()
@@ -1276,6 +1296,8 @@ def parse_args():
         nargs="?", const="", metavar="FOCUS",
         help="Have an agent look for mistakes in the changes since the last commit, print them and quit.",
     )
+    parser.add_argument("--doctor", action="store_true",
+                        help="Check the key, the model and the settings, and say how to fix what's wrong.")
     parser.add_argument("--version", action="version", version=f"ouro {__version__}")
     args = parser.parse_args()
     if args.yes and args.prompt is None:
@@ -1292,6 +1314,8 @@ def main_sync():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
+    if args.doctor:
+        sys.exit(1 if commands.doctor(None, "", console) else 0)
     if args.review is not None:
         sys.exit(review_once(args.review))
     if args.prompt is not None:

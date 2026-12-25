@@ -1,11 +1,13 @@
 """
 What the terminal remembers: file changes that /undo can take back, approvals
-the user gave with "always", and the last conversation of each project.
+the user gave with "always", and the conversations of each project.
 """
 import json
 import os
+import secrets
+import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from ouro.utils import proof
 from ouro.utils.config import Config
@@ -24,16 +26,71 @@ def _read(path: str) -> Optional[bytes]:
         return None
 
 
-def _conversation_file() -> Optional[Path]:
+MAX_CONVERSATIONS = 30          # kept for each project; the oldest are deleted
+
+_current: Optional[Tuple[str, Path]] = None     # (project, file) of the conversation under way
+
+
+class Conversation(NamedTuple):
+    path: Path
+    title: str          # the first request
+    when: float
+    requests: int
+
+
+def _sessions() -> Optional[Path]:
     if not Config.SESSION_DIR or Config.SESSION_DIR.lower() == "off":
         return None
-    return Path(Config.SESSION_DIR) / f"{project_id()}.json"
+    return Path(Config.SESSION_DIR)
+
+
+def _files() -> List[Path]:
+    """This project's saved conversations, the newest first."""
+    base = _sessions()
+    if base is None:
+        return []
+    found = [*(base / project_id()).glob("*.json"), base / f"{project_id()}.json"]     # the last: from before 0.6
+    dated = []
+    for path in found:
+        try:
+            dated.append((path.stat().st_mtime_ns, path.name, path))
+        except OSError:
+            continue
+    return [path for *_, path in sorted(dated, reverse=True)]
+
+
+def _conversation_file() -> Optional[Path]:
+    """Where the conversation under way is saved."""
+    global _current
+    base = _sessions()
+    if base is None:
+        return None
+    if _current is None or _current[0] != project_id():
+        name = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.json"
+        _current = (project_id(), base / project_id() / name)
+    return _current[1]
+
+
+def new_conversation() -> None:
+    """The next save starts a new file."""
+    global _current
+    _current = None
+
+
+def use(path: Path) -> None:
+    """Go on saving to this file."""
+    global _current
+    _current = (project_id(), path)
+
+
+def is_current(path: Path) -> bool:
+    return _current is not None and _current[1] == path
 
 
 def save_conversation(messages: List[dict], summary: str = "", summarized: int = 0) -> None:
     """
-    Keep this project's conversation (without the system prompt) for `ouro --continue`,
-    with the summary of its first `summarized` messages if there is one.
+    Keep the conversation (without the system prompt) for `ouro --continue` and
+    /resume, with the summary of its first `summarized` messages if there is one.
     """
     path = _conversation_file()
     if path is None:
@@ -44,13 +101,19 @@ def save_conversation(messages: List[dict], summary: str = "", summarized: int =
         temporary.write_text(json.dumps(
             {"messages": messages, "summary": summary, "summarized": summarized}, ensure_ascii=False), encoding="utf-8")
         os.replace(temporary, path)     # never leaves a half-written file behind
+        for old in _files()[MAX_CONVERSATIONS:]:
+            old.unlink(missing_ok=True)
     except OSError:
         pass        # not worth interrupting the work for
 
 
-def load_conversation() -> List[dict]:
-    """The last conversation in this project, or [] if there is none to continue."""
-    path = _conversation_file()
+def last_file() -> Optional[Path]:
+    return next(iter(_files()), None)
+
+
+def load_conversation(path: Optional[Path] = None) -> List[dict]:
+    """A saved conversation, by default the last one in this project, or [] if there is none to continue."""
+    path = path or last_file()
     try:
         messages = json.loads(path.read_text(encoding="utf-8"))["messages"] if path else []
     except (OSError, ValueError, KeyError, TypeError):
@@ -59,9 +122,9 @@ def load_conversation() -> List[dict]:
     return messages if valid else []
 
 
-def load_summary() -> Tuple[str, int]:
-    """The summary saved with the last conversation and how many messages it covers, or ("", 0)."""
-    path = _conversation_file()
+def load_summary(path: Optional[Path] = None) -> Tuple[str, int]:
+    """The summary saved with a conversation and how many messages it covers, or ("", 0)."""
+    path = path or last_file()
     try:
         data = json.loads(path.read_text(encoding="utf-8")) if path else {}
         summary, count, total = data.get("summary"), data.get("summarized"), len(data["messages"])
@@ -72,10 +135,21 @@ def load_summary() -> Tuple[str, int]:
     return "", 0
 
 
+def conversations() -> List[Conversation]:
+    """This project's saved conversations that can be continued, the newest first."""
+    found = []
+    for path in _files():
+        asked = [str(m.get("content") or "") for m in load_conversation(path) if m["role"] == "user"]
+        if asked:
+            found.append(Conversation(path, asked[0], path.stat().st_mtime, len(asked)))
+    return found
+
+
 def forget_conversation() -> None:
-    path = _conversation_file()
-    if path:
-        path.unlink(missing_ok=True)
+    """Delete the conversation under way."""
+    if _current is not None and _current[0] == project_id():
+        _current[1].unlink(missing_ok=True)
+    new_conversation()
 
 
 class UndoHistory:

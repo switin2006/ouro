@@ -319,7 +319,7 @@ def test_the_input_line_suggests_commands_and_files(sandbox):
 
     def suggest(text):
         return [c.text for c in completer.get_completions(Document(text), None)]
-    assert suggest("/re") == ["/remember", "/review", "/rewind"]
+    assert suggest("/re") == ["/remember", "/resume", "/review", "/rewind"]
     assert suggest("look at @cor")[0] == "@core.py"
     assert suggest("look at core") == []
 
