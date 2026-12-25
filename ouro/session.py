@@ -5,7 +5,7 @@ the user gave with "always", and the last conversation of each project.
 import json
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from ouro.utils import proof
 from ouro.utils.config import Config
@@ -30,15 +30,19 @@ def _conversation_file() -> Optional[Path]:
     return Path(Config.SESSION_DIR) / f"{project_id()}.json"
 
 
-def save_conversation(messages: List[dict]) -> None:
-    """Keep this project's conversation (without the system prompt) for `ouro --continue`."""
+def save_conversation(messages: List[dict], summary: str = "", summarized: int = 0) -> None:
+    """
+    Keep this project's conversation (without the system prompt) for `ouro --continue`,
+    with the summary of its first `summarized` messages if there is one.
+    """
     path = _conversation_file()
     if path is None:
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"messages": messages}, ensure_ascii=False), encoding="utf-8")
+        temporary.write_text(json.dumps(
+            {"messages": messages, "summary": summary, "summarized": summarized}, ensure_ascii=False), encoding="utf-8")
         os.replace(temporary, path)     # never leaves a half-written file behind
     except OSError:
         pass        # not worth interrupting the work for
@@ -53,6 +57,19 @@ def load_conversation() -> List[dict]:
         return []
     valid = isinstance(messages, list) and all(isinstance(m, dict) and m.get("role") for m in messages)
     return messages if valid else []
+
+
+def load_summary() -> Tuple[str, int]:
+    """The summary saved with the last conversation and how many messages it covers, or ("", 0)."""
+    path = _conversation_file()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path else {}
+        summary, count, total = data.get("summary"), data.get("summarized"), len(data["messages"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "", 0
+    if isinstance(summary, str) and summary and isinstance(count, int) and 0 < count <= total:
+        return summary, count
+    return "", 0
 
 
 def forget_conversation() -> None:
