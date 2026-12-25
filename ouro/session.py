@@ -146,6 +146,14 @@ class UndoHistory:
         """How many requests can be undone; a checkpoint for /rewind."""
         return len(self._requests)
 
+    def originals(self) -> Dict[str, Optional[bytes]]:
+        """Every file changed in this session (and not undone), by project path, with its content from before."""
+        found: Dict[str, Optional[bytes]] = {}
+        for request in self._requests:
+            for path, entry in request.items():
+                found.setdefault(os.path.relpath(path, resolve_path(".")).replace("\\", "/"), entry["before"])
+        return found
+
     def undo_to(self, count: int) -> dict:
         """Undo requests, newest first, until `count` are left. Returns what happened, as undo() does."""
         total = {"restored": [], "deleted": [], "kept": []}

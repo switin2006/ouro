@@ -100,7 +100,8 @@ from rich.rule import Rule
 from rich import box
 from rich.markup import escape
 
-from ouro import __version__, permissions
+from ouro import __version__, permissions, review
+from ouro.agents import WorkerAgent
 from ouro.main import Agent, AgentEvent, Config
 from ouro.session import (
     Approvals, UndoHistory, forget_conversation, load_conversation, load_summary, save_conversation,
@@ -110,6 +111,7 @@ from ouro.tool_registry import (
 )
 from ouro.utils import attach, notes, proof, repo_map, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
+from ouro.utils.secure_fs import SecurityError, resolve_path
 from ouro.utils.stop import stops
 
 # ─────────────────────────────────────────────
@@ -214,7 +216,7 @@ def print_tool_result_summary(tool_name: str, raw_result: str):
         elif "exit_code" in res:
             badge = "[bold green]✓ exit code 0[/bold green]"
         elif status == "held":
-            badge = "[yellow]⏸ not yet: show the bug with a failing test first[/yellow]"
+            badge = "[yellow]⏸ not yet: show a failing test first[/yellow]"
         elif status == "success":
             badge = "[bold green]✓ done[/bold green]"
         else:
@@ -251,6 +253,8 @@ def print_help():
     table.add_row("/remember <fact>",   "Save a note about this project; '/remember personal <fact>' for every project")
     table.add_row("/memory",            "Show the saved notes; '/memory forget 2' or 'forget personal 2' removes one")
     table.add_row("/compact",           "Summarize the conversation so far to make room")
+    table.add_row("/review [focus]",    "A second agent looks for mistakes in the changes")
+    table.add_row("/proof [file.md]",   "Save a report of the last proof, to share or add to a pull request")
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/cwd",               "Show current working directory")
     table.add_row("Ctrl+C",             "Stop what Ouro is doing and keep the conversation")
@@ -303,7 +307,7 @@ def approve_tool_call(tool_name: str, args: dict) -> bool:
         console.print(f"{key}: {_printable(value)}", markup=False, highlight=False, emoji=False)
     try:
         if tool_name == "prove_fix":
-            console.print("[dim]The same command runs again after the fix, without asking.[/dim]")
+            console.print("[dim]The same command runs again after the change, without asking, and up to 11 times in a temporary copy.[/dim]")
         covers = approvals.always_means(tool_name)
         choices = f"y/N, a = always allow {covers}" if covers else "y/N"
         ans = console.input(f"  [bold yellow]Allow? ({choices}) ❯ [/bold yellow]")
@@ -591,7 +595,7 @@ def ask_trust(can_ask: bool = True) -> bool:
 
 
 COMMANDS = ("/approvals", "/clear", "/compact", "/cwd", "/help", "/memory", "/mode", "/permissions",
-            "/remember", "/rewind", "/tools", "/undo")
+            "/proof", "/remember", "/review", "/rewind", "/tools", "/undo")
 
 
 class InputCompleter(Completer):
@@ -703,6 +707,89 @@ def print_checks(raw: str) -> None:
         console.print(f"    [yellow]⚠ {escape(str(problem))}[/yellow]", highlight=False)
 
 
+def strength_lines(found) -> list:
+    """How many deliberate mistakes the test noticed, for the proof card."""
+    if not found:
+        return []
+    if not found["tried"]:
+        return [Text(f"Strength not checked: {found['note']}.", style="dim"), Text("")]
+    good = found["noticed"] == found["tried"]
+    return [
+        Text(f"Strength: the test noticed {found['noticed']} of {found['tried']} mistakes made on purpose",
+             style="green" if good else "yellow"),
+        *(Text(f"  not noticed: {missed}", style="yellow") for missed in found["missed"]),
+        Text(""),
+    ]
+
+
+def save_proof(name: str = "") -> None:
+    """/proof: write the report of the last proof into the project."""
+    report = proof.last_report()
+    if not report:
+        console.print("[dim]There is no finished proof yet. Ouro makes one when it fixes a bug or adds a feature with a test.[/dim]")
+        return
+    name = name or "ouro-proof.md"
+    try:
+        path = resolve_path(name)
+        if not path.lower().endswith(".md"):
+            raise ValueError("the report is a Markdown file, so its name must end in .md")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if f.readline().strip() != proof.REPORT_TITLE:
+                    raise ValueError(f"{name} already exists and isn't a proof report; choose another name")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(report)
+    except (OSError, ValueError, SecurityError) as e:
+        console.print(f"[red]Not saved: {escape(str(e))}[/red]")
+        return
+    console.print(f"[green]✓ Saved {escape(name)}[/green] [dim]Paste it into a pull request, or share the file.[/dim]")
+
+
+def run_review(focus: str = ""):
+    """A second agent looks for mistakes in the changes. Returns its answer, or None."""
+    text, files = review.changes(undo_history.originals())
+    if not files:
+        console.print("[dim]There is nothing to review: no changes since the last commit, and none by Ouro in this session.[/dim]")
+        return None
+    console.print(f"[dim]🔎 Reviewing {len(files)} changed file{'s' if len(files) != 1 else ''}: "
+                  f"{escape(_one_line(', '.join(files), 90))}[/dim]", highlight=False)
+    worker, answer = None, None
+    try:
+        with console.status(f"[{COLOR}]Reviewing...[/{COLOR}]"), ctrl_c_interrupts():
+            set_approver(lambda name, args: False)      # it only reads; nothing here needs a yes
+            worker = WorkerAgent("explore")
+            for event in worker.chat(review.task(text, focus)):
+                if event.type == "tool_call":
+                    print_tool_call(event.tool_name, event.tool_args or {})
+                elif event.type == "answer":
+                    answer = event.content
+                elif event.type == "error":
+                    print_error(event.content)
+                elif event.type == "stats":
+                    console.print(f"[dim]{format_stats(event.content or {})}[/dim]")
+    except KeyboardInterrupt:
+        if worker:
+            worker.stop()
+        console.print("[yellow]■ Stopped.[/yellow]")
+        return None
+    except Exception as e:
+        print_error(f"The review failed: {e}")
+        return None
+    return answer
+
+
+def review_in_conversation(agent, focus: str = "") -> None:
+    answer = run_review(focus)
+    if not answer:
+        return
+    print_answer(answer, COLOR)
+    agent.memory.add_message("user", "[Ouro] I had a second agent review the current changes"
+                             + (f", with a focus on: {focus}" if focus else "") + ". Its answer follows.")
+    agent.memory.add_message("assistant", f"The review says:\n\n{answer}")
+    save(agent)
+    console.print("[dim]A reviewer can be wrong. Tell Ouro what to do, such as \"fix 1 and 3\".[/dim]")
+
+
 def print_proof(raw: str) -> None:
     """The test's result before and after the fix, as Ouro saw it."""
     try:
@@ -711,20 +798,21 @@ def print_proof(raw: str) -> None:
         return
     if result.get("status") != "success":
         return
-    red = Text.assemble(("✗ before the fix  ", "bold red"), _one_line(result["before"], 100))
+    red = Text.assemble(("✗ before the change  ", "bold red"), _one_line(result["before"], 100))
     if result["stage"] == "before":
         console.print(Padding(red, (0, 4)))
         return
     console.print(Panel(
         Text("\n").join([
             red,
-            Text.assemble(("✓ after the fix   ", "bold green"), _one_line(result["after"], 100)),
+            Text.assemble(("✓ after the change   ", "bold green"), _one_line(result["after"], 100)),
             Text(""),
+            *strength_lines(result.get("strength")),
             Text(f"Test     {result['command']}", style="dim"),
             Text(f"Changed  {', '.join(result['changed']) or 'no files through the file tools'}", style="dim"),
-            Text("The test itself stayed the same.", style="dim"),
+            Text("The same test ran both times. /proof saves a report.", style="dim"),
         ]),
-        title="[bold green]🧪 Proven[/bold green]", border_style="green", padding=(0, 2),
+        title=f"[bold green]🧪 Proven{' feature' if result.get('kind') == 'feature' else ''}[/bold green]", border_style="green", padding=(0, 2),
     ))
 
 
@@ -849,6 +937,18 @@ def continue_conversation(agent: Agent) -> bool:
     last = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     console.print(f"[dim]↻ Continuing. Your last message was:[/dim] {escape(_one_line(last, 80))}")
     return True
+
+
+def review_once(focus: str) -> int:
+    """`ouro --review`: review the changes and quit. The answer goes to standard output."""
+    global console
+    console = Console(stderr=True)
+    permissions.start()
+    stopped = stops()
+    answer = run_review(focus)
+    if answer:
+        print(answer, flush=True)
+    return 0 if answer else 130 if stops() != stopped else 1
 
 
 def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
@@ -1003,6 +1103,14 @@ async def main_loop(resume: bool = False, mode: str = None):
                 edit_memory(command.lower(), rest.strip())
                 continue
 
+            if user_input.lower().split()[0] == "/review":
+                review_in_conversation(agent, user_input[len("/review"):].strip())
+                continue
+
+            if user_input.lower().split()[0] == "/proof":
+                save_proof(user_input[len("/proof"):].strip())
+                continue
+
             if user_input.lower() == "/compact":
                 compact(agent)
                 continue
@@ -1077,10 +1185,17 @@ def parse_args():
         action="store_true",
         help="With -p: change files and run commands without asking. Only for projects you trust.",
     )
+    parser.add_argument(
+        "--review",
+        nargs="?", const="", metavar="FOCUS",
+        help="Have an agent look for mistakes in the changes since the last commit, print them and quit.",
+    )
     parser.add_argument("--version", action="version", version=f"ouro {__version__}")
     args = parser.parse_args()
     if args.yes and args.prompt is None:
         parser.error("--yes only works together with -p")
+    if args.review is not None and args.prompt is not None:
+        parser.error("use either --review or -p")
     if args.prompt is not None and not args.prompt.strip():
         parser.error("-p needs a task")
     return args
@@ -1091,6 +1206,8 @@ def main_sync():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
+    if args.review is not None:
+        sys.exit(review_once(args.review))
     if args.prompt is not None:
         sys.exit(run_once(args.prompt, allow_all=args.yes, resume=args.resume, mode=args.mode))
     asyncio.run(main_loop(resume=args.resume, mode=args.mode))

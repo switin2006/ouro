@@ -345,6 +345,8 @@ class AgentCore:
             return json.dumps({"status": "held", "output": tc["held"]}), 0.0
         if tc.get("bad_arguments"):
             return json.dumps({"status": "failed", "error": tc["bad_arguments"]}), 0.0
+        if self.proves and tc["name"] in ("edit_file", "write_file"):
+            proof.current.before_change(str(tc["args"].get("file_path", "")))
         raw = execute_tool_call(tc["name"], tc["args"])
         if self.proves and tc["name"] in ("edit_file", "write_file") and '"status": "success"' in raw:
             proof.current.note_change(str(tc["args"].get("file_path", "")))
@@ -470,6 +472,7 @@ class AgentCore:
         may_compact = True          # until a summary fails
         if self.proves and not self._stopped:
             proof.current.reset()
+            proof.current.request = user_input.partition("\n\n[Attached by the user with @]")[0]
         self._stopped = False
 
         for turn in range(1, self.max_turns + 1):

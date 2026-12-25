@@ -72,12 +72,13 @@ def project_notes() -> str:
 
 
 PROOF_RULES = (
-    "\n\nPROVING BUG FIXES\n"
-    "When you fix a bug, prove it with prove_fix: first a test that fails because of the bug (stage='before'), "
-    "then the fix, then the same test passing (stage='after'). Add the test to the project's existing tests, "
+    "\n\nPROVING YOUR WORK\n"
+    "When you fix a bug or add a feature, prove it with prove_fix: first a test that fails because of the bug or the "
+    "missing feature (stage='before', and kind='feature' for a feature), then the change, then the same test passing "
+    "(stage='after'). Add the test to the project's existing tests, "
     "or create a test file next to them. Afterwards run the other related tests too.\n"
     "The test must check behavior. If that isn't possible here, such as for the look of a page, don't write a test "
-    "that only searches the source for your fix: fix it without a proof and say so in your summary."
+    "that only searches the source for your fix: make the change without a proof and say so in your summary."
 )
 
 

@@ -128,11 +128,13 @@ Now add the label to an issue. After a few minutes there is a pull request, or a
 |---|---|
 | 🔍 **Understands your project** | Searches and reads the code before changing anything |
 | 🔧 **Makes small, exact edits** | Shows each change as a diff, and never edits a file it hasn't read |
-| 🧪 **Proves its bug fixes** | The same test has to fail before the fix and pass after it |
+| 🧪 **Proves its work** | For bug fixes and new features, the same test has to fail before the change and pass after it |
 | ↩️ **Can take it back** | `/undo` restores your files, and never overwrites your own later edits |
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`" |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project |
+| 💪 **Tests its tests** | Makes small mistakes on purpose, in a copy, to see if the test behind a proof would notice. [Proofs](docs/proofs.md) |
+| 🕵️ **Second opinion** | `/review` has another agent look for mistakes in your changes |
 | 🔍 **Checks its own edits** | Finds syntax errors and undefined names right after each change, and runs your linter if you want. [Automatic checks](docs/checks.md) |
 | 🧠 **Remembers** | Summarizes long conversations instead of forgetting them, and keeps notes between sessions. [Memory](docs/memory.md) |
 | 🗺️ **Knows its way around** | Starts with a map of your project's most used files and what they define |
@@ -193,6 +195,8 @@ It has 17 tools: list, find, search, read, write and edit files; run commands an
 | `Shift+Tab` | Switch mode: `default` asks, `accept-edits` lets file changes through, `plan` only reads and proposes a plan |
 | `/approvals` | See or reset what you always allow |
 | `/remember`, `/memory` | Save a note for later conversations, or show the saved ones |
+| `/review` | A second agent looks for mistakes in the changes |
+| `/proof` | Save a report of the last proof, for a pull request |
 | `/compact` | Summarize a long conversation to make room |
 | `/tools`, `/help` | List the tools or all commands |
 | `/clear` | Start a fresh conversation |
@@ -219,6 +223,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 |---|---|
 | [How it works](docs/how-it-works.md) | The agent loop, memory, proofs, subagents, tools and code structure |
 | [Memory](docs/memory.md) | Long conversations, notes, `@file` and the project map |
+| [Proofs and reviews](docs/proofs.md) | What counts as a proof, test strength, reports and `/review` |
 | [Automatic checks](docs/checks.md) | What is checked after each edit, and adding your own commands |
 | [Permissions](docs/permissions.md) | Modes, allow and deny rules, plan mode and rewind |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |

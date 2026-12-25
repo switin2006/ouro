@@ -22,6 +22,7 @@ Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 | `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
 | `OURO_REPO_MAP` | on | `off` leaves the [project map](memory.md#project-map) out of the prompt |
 | `OURO_CHECKS` | on | `off` turns [automatic checks](checks.md) off |
+| `OURO_STRENGTH` | on | `off` skips the [strength check](proofs.md#how-strong-is-the-test) of proofs |
 | `OURO_VARIANT` | `v001` | Prompt version to use, a folder in `ouro/variants/` |
 | `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
 | `OURO_SESSION_DIR` | `sessions/` next to the `.env` file | Where conversations are saved for `--continue`; `off` saves nothing |
@@ -37,6 +38,7 @@ Parallel tool calls (4) are set in code.
 | `ouro --continue` (`-c`) | Go on with the last conversation in this folder |
 | `ouro -p "task"` | Do one task, print the answer and quit. Asks for approval if it runs in a terminal, otherwise refuses changes |
 | `ouro -p "task" --yes` | The same, but allows every file change and command (`bypass` mode). Only for projects you trust |
+| `ouro --review` | Have a second agent look for mistakes in the changes since the last commit; `--review "the login"` sets a focus |
 | `ouro --mode plan` | Start in a permission mode: `default`, `accept-edits`, `plan` or `bypass`; see [Permissions](permissions.md) |
 | `ouro-logs` | List recent sessions; `ouro-logs latest --follow` watches the current one |
 
@@ -56,6 +58,8 @@ Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permi
 | `Shift+Tab` | Switch between `default`, `accept-edits` and `plan` |
 | `/permissions` | Show the mode, your rules and the settings files |
 | `/approvals` | Show what you always allow; `/approvals clear` resets it |
+| `/review [focus]` | A second agent looks for mistakes in the changes; see [Proofs and reviews](proofs.md) |
+| `/proof [file.md]` | Save a report of the last proof |
 | `/compact` | Summarize the conversation so far to make room |
 | `/remember [personal] <fact>` | Save a note about this project, or for every project |
 | `/memory` | Show the saved notes; `/memory forget 2` removes one |

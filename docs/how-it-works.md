@@ -26,24 +26,22 @@ flowchart TD
 - **Usage:** after each answer, a line shows model calls, tool calls, tokens, cost (when the provider reports it) and time.
 - **Run logs:** every session writes a JSONL file to `runs/`, next to your `.env` file, with each model call and tool call, so you can see exactly what happened. Set `OURO_RUN_LOG_DIR=off` to turn this off. `ouro-logs` lists them; `ouro-logs latest --follow` shows messages, tool calls and outputs live.
 
-## Proving bug fixes
+## Proving changes
 
 ```mermaid
 flowchart LR
     W[Write a test] --> B{Ouro runs it}
     B -->|passes| W
-    B -->|fails| F[Fix the code]
+    B -->|fails| F[Change the code]
     F --> A{Ouro runs it again}
     A -->|fails| F
-    A -->|passes, test unchanged| P([Proven])
+    A -->|passes| S[Try small mistakes in a copy]
+    S -->|test misses a real one| T[Make the test stronger]
+    T --> A
+    S --> P([Proven])
 ```
 
-- `prove_fix` runs the test before and after the fix and compares the test files. The result comes from these runs, not from the model.
-- **What isn't accepted:** a test that passes before the fix, a command that didn't run any test, commands with pipes (they hide whether a test failed), and a test that changed after it failed.
-- **When it applies:** in every request, the first change to existing code is held back once until there is a failing test. If the change isn't a bug fix, such as a new feature, or the bug can't be tested, the model sends the change again and it goes through. Text, HTML and CSS files and tests are never held back.
-- **One approval covers both runs**, because the command is the same.
-- **What it shows:** this test failed and now passes. It doesn't show that the test covers the whole bug or that nothing else broke, so read the test, and run your full test suite. Files changed by shell commands aren't listed on the card.
-- Set `OURO_DISABLED_TOOLS=prove_fix` to turn it off. The published benchmark results were made before it existed, and the benchmark keeps it off.
+Bug fixes and new features are proven the same way: a test fails before the change and passes after it. Ouro runs it itself, checks how strong it is, and `/proof` saves a report. When it applies, what counts, and the limits: [Proofs](proofs.md).
 
 ## Reading before editing
 
@@ -97,7 +95,7 @@ flowchart LR
 | 🔧 | `edit_file` | Replace an exact piece of text and show the diff | ✅ |
 | ⚡ | `bash_tool` | Run a shell command | ✅ |
 | 🐍 | `code_exec` | Run a Python snippet | ✅ |
-| 🧪 | `prove_fix` | Run a test before and after a bug fix | ✅ |
+| 🧪 | `prove_fix` | Run a test before and after a fix or a new feature, and check its strength | ✅ |
 | 🌐 | `web_search` | Searches Stack Overflow and Wikipedia, or the whole web with a free Tavily key | |
 | 🌍 | `fetch_url` | Fetch a page and extract its text | |
 | 📝 | `todo_write` | Keep a checklist for work with several steps | |
@@ -116,11 +114,12 @@ ouro/                   The agent, installable with pip
 ├── cli.py              Terminal UI, commands and approval prompt
 ├── session.py          /undo, /rewind, "always allow" and saved conversations
 ├── permissions.py      Permission modes and rules from settings files
+├── review.py           /review: collects the changes for a second agent
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
 ├── tools/              The 17 tools, one file each
-├── utils/              Settings, memory, notes, project map, automatic checks, prompts, run logs, path sandbox, stopping, proofs
+├── utils/              Settings, memory, notes, project map, automatic checks, test strength, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request
