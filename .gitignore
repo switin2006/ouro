@@ -18,6 +18,10 @@ venv/
 /runs/
 /plans/
 /sessions/
+/memory/
+/notes.md
+/settings.json
+.ouro/settings.local.json
 
 # Benchmark: downloaded tasks, grader files and raw results
 eval/polyglot/tasks/

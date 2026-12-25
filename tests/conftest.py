@@ -38,3 +38,11 @@ def default_permissions(monkeypatch, tmp_path_factory):
     permissions.set_mode("default")
     yield
     permissions.set_mode("default")
+
+
+@pytest.fixture(autouse=True)
+def no_notes(monkeypatch, tmp_path_factory):
+    """Tests never read or write the user's own notes."""
+    from ouro.utils import notes
+
+    monkeypatch.setattr(notes, "DATA", tmp_path_factory.mktemp("notes"))

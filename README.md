@@ -133,6 +133,8 @@ Now add the label to an issue. After a few minutes there is a pull request, or a
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`" |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project |
+| 🧠 **Remembers** | Summarizes long conversations instead of forgetting them, and keeps notes between sessions. [Memory](docs/memory.md) |
+| 🗺️ **Knows its way around** | Starts with a map of your project's most used files and what they define |
 | ✅ **Shows its plan** | Keeps a to-do list for bigger tasks, which you see as a checklist |
 | ⚡ **Works in parallel** | Runs several tools at once, and hands searches and side tasks to subagents |
 | 📜 **Hides nothing** | `ouro-logs` shows every message, tool call and output, even live |
@@ -176,7 +178,7 @@ Ouro is written from scratch in Python, without an agent framework. The model de
 | **Free APIs get busy** | Waits and tries again, and stops with a clear message if that doesn't help |
 | **Agents can run forever** | Stops after 60 steps and reports what's done and what's left |
 
-It has 14 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; keep a to-do list; ask you a question; and hand a task to a subagent. More in [How it works](docs/how-it-works.md).
+It has 17 tools: list, find, search, read, write and edit files; run commands and Python; prove a bug fix; search the web and fetch pages; keep a to-do list; map the project; save notes; show you a plan; ask you a question; and hand a task to a subagent. More in [How it works](docs/how-it-works.md).
 
 ## Commands
 
@@ -184,10 +186,13 @@ It has 14 tools: list, find, search, read, write and edit files; run commands an
 |---|---|
 | `ouro --continue` | Go on with your last conversation in this folder |
 | `Ctrl+C` | Stop what Ouro is doing and keep the conversation |
+| `@file` | Send a file with your message: `@app.py`, `@app.py:10-40` or `@folder/` |
 | `/undo` | Take back the file changes of the last request |
 | `/rewind` | Go back to before an earlier message: code, conversation or both |
 | `Shift+Tab` | Switch mode: `default` asks, `accept-edits` lets file changes through, `plan` only reads and proposes a plan |
 | `/approvals` | See or reset what you always allow |
+| `/remember`, `/memory` | Save a note for later conversations, or show the saved ones |
+| `/compact` | Summarize a long conversation to make room |
 | `/tools`, `/help` | List the tools or all commands |
 | `/clear` | Start a fresh conversation |
 | `ouro-logs latest --follow` | Watch a session live from a second terminal |
@@ -211,6 +216,7 @@ I tested Ouro on public coding benchmarks with a free model. It fixed **6 of 8 r
 | | |
 |---|---|
 | [How it works](docs/how-it-works.md) | The agent loop, memory, proofs, subagents, tools and code structure |
+| [Memory](docs/memory.md) | Long conversations, notes, `@file` and the project map |
 | [Permissions](docs/permissions.md) | Modes, allow and deny rules, plan mode and rewind |
 | [Configuration](docs/configuration.md) | Every setting and command, and what to do when something fails |
 | [GitHub helper](docs/github-helper.md) | From a labeled issue to a pull request: setup, safety and limits |

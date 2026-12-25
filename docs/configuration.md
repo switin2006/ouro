@@ -20,6 +20,7 @@ Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 | `OURO_MAX_TOOL_OUTPUT` | `12000` | Longest tool output the model sees, in characters |
 | `OURO_BASH_TIMEOUT_MS` | `120000` | Default timeout for shell commands |
 | `OURO_DISABLED_TOOLS` | — | Comma-separated tools to hide, e.g. `web_search,fetch_url` |
+| `OURO_REPO_MAP` | on | `off` leaves the [project map](memory.md#project-map) out of the prompt |
 | `OURO_VARIANT` | `v001` | Prompt version to use, a folder in `ouro/variants/` |
 | `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
 | `OURO_SESSION_DIR` | `sessions/` next to the `.env` file | Where conversations are saved for `--continue`; `off` saves nothing |
@@ -54,6 +55,10 @@ Modes, allow and deny rules, plan mode and `/rewind` have their own page: [Permi
 | `Shift+Tab` | Switch between `default`, `accept-edits` and `plan` |
 | `/permissions` | Show the mode, your rules and the settings files |
 | `/approvals` | Show what you always allow; `/approvals clear` resets it |
+| `/compact` | Summarize the conversation so far to make room |
+| `/remember [personal] <fact>` | Save a note about this project, or for every project |
+| `/memory` | Show the saved notes; `/memory forget 2` removes one |
+| `@file` | Send a file with your message: `@app.py`, `@app.py:10-40`, `@folder/`; see [Memory](memory.md) |
 | `/clear` | Clear the conversation, including the saved copy |
 | `/cwd` | Show the working folder |
 | `Ctrl+C` | Stop the current request and keep the conversation |

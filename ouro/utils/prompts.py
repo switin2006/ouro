@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 
+from ouro.utils import notes, repo_map
 from ouro.utils.secure_fs import SecurityError, resolve_path
 
 VARIANTS_DIR = Path(__file__).resolve().parent.parent / "variants"
@@ -91,7 +92,7 @@ PLAN_RULES = (
 
 def get_system_prompt(role: str = "main", proof: bool = False, plan: bool = False) -> dict:
     """
-    The system message for a role, with the project's notes if it has any.
+    The system message for a role, with the project map, remembered notes and the project's own.
 
     Args:
         role:    'main', or a subagent's type: 'general' or 'explore'.
@@ -106,11 +107,13 @@ def get_system_prompt(role: str = "main", proof: bool = False, plan: bool = Fals
         content += PROOF_RULES
     if plan:
         content += PLAN_RULES
-    notes = project_notes()
-    if notes:
+    content += repo_map.for_prompt()
+    content += notes.for_prompt()
+    from_project = project_notes()
+    if from_project:
         content += (
             f"\n\nPROJECT NOTES (from {NOTES_FILE})\n"
-            "How this project wants to be worked on. The user's own request comes first.\n\n" + notes
+            "How this project wants to be worked on. The user's own request comes first.\n\n" + from_project
         )
     return {
         "role": "system",

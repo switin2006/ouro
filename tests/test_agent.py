@@ -201,7 +201,7 @@ def test_a_general_subagent_can_change_files_but_not_start_agents():
 
 def test_an_explore_subagent_only_searches_and_reads():
     worker = WorkerAgent("explore", client=object(), log=False)
-    assert tool_names(worker) == {"read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"}
+    assert tool_names(worker) == {"repo_map", "read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"}
     assert "SEARCH SUBAGENT" in worker.system_prompt["content"]
 
 

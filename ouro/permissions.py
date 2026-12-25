@@ -12,6 +12,7 @@ Rules, in settings.json under "permissions" ("allow", "ask", "deny"):
     Edit(src/**)          a file change under src/ (edit_file and write_file)
     Read(secrets/**)      reading or searching there
     Python                running Python snippets (code_exec)
+    Remember              saving notes for later conversations
     WebFetch(github.com)  fetching pages from that site
     Bash, Edit, Read ...  the name alone covers every use
 
@@ -49,15 +50,17 @@ DESCRIBE = {
 }
 
 FILE_TOOLS = frozenset({"write_file", "edit_file"})
-CHANGE_TOOLS = frozenset({"write_file", "edit_file", "bash_tool", "code_exec", "prove_fix"})
+CHANGE_TOOLS = frozenset({"write_file", "edit_file", "bash_tool", "code_exec", "prove_fix", "remember"})
 KINDS = {
     "bash": {"bash_tool", "prove_fix"},
     "edit": set(FILE_TOOLS),
-    "read": {"read_file", "grep_tool", "glob_tool", "list_files"},
+    "read": {"read_file", "grep_tool", "glob_tool", "list_files", "repo_map"},
     "python": {"code_exec"},
     "webfetch": {"fetch_url"},
     "websearch": {"web_search"},
+    "remember": {"remember"},
 }
+NO_PATTERN = ("python", "websearch", "remember")
 CHAINING = re.compile(r"[;&|`\n<>]|\$\(")       # a command that does more than one thing
 PLAN_REFUSAL = ("Plan mode is on, so nothing was changed: you can only read and search now. "
                 "When your plan is ready, call exit_plan_mode with it.")
@@ -96,6 +99,8 @@ def parse_rule(text: str, source: str) -> Rule:
     if not found or found.group(1).lower() not in KINDS:
         raise ValueError(f"{text!r} is not a rule; they look like Bash(pytest*) or Edit(src/**)")
     pattern = (found.group(2) or "").strip()
+    if pattern not in ("", "*", "**") and found.group(1).lower() in NO_PATTERN:
+        raise ValueError(f"{text!r}: {found.group(1)} takes no pattern")      # else it would cover every use
     return Rule(str(text).strip(), found.group(1).lower(), "" if pattern in ("*", "**") else pattern, source)
 
 

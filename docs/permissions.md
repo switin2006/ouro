@@ -54,10 +54,11 @@ Rules go in a settings file, under `permissions`:
 |---|---|
 | `Bash(pattern)` | Commands that match the pattern, and the test command of a proof |
 | `Edit(path)` | File changes: `edit_file` and `write_file` |
-| `Read(path)` | Reading and searching: `read_file`, `grep_tool`, `glob_tool`, `list_files` |
+| `Read(path)` | Reading and searching: `read_file`, `grep_tool`, `glob_tool`, `list_files`, `repo_map`, and files attached with `@` |
 | `Python` | Running Python snippets (`code_exec`) |
 | `WebFetch(site)` | Fetching pages from that site and its subdomains |
 | `WebSearch` | Searching the web |
+| `Remember` | Saving [notes](memory.md#notes) for later conversations |
 
 - `*` matches anything, including `/`. Paths are relative to the project.
 - The name alone, such as `Bash`, covers every use.

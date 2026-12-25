@@ -16,7 +16,8 @@ flowchart TD
 - The loop ends when the model replies without tool calls.
 - **Step limit:** the main agent gets 60 model calls per request and subagents 30 (both configurable). At the limit, Ouro asks the model for a summary of what it did and what is left, instead of stopping silently.
 - **Readable tool output:** tools return JSON for the terminal display, but the model gets plain text. Output longer than 12,000 characters keeps its start and end, with a note on what was cut.
-- **Memory:** your latest request is always kept, and a tool call is never separated from its result. When the window fills up, older steps are shortened first (their output becomes a one-line note), and only then dropped.
+- **Memory:** your latest request is always kept, and a tool call is never separated from its result. When the window is 80% full, the older part of the conversation is summarized. If that isn't enough or fails, older steps are shortened (their output becomes a one-line note), and only then dropped. Details: [Memory](memory.md).
+- **Project map:** every request comes with a short outline of the most used files and what they define.
 - **Live replies:** the CLI streams the model's reply. If the connection drops half-way, Ouro discards the partial text and asks again.
 - **Stopping:** Ctrl+C ends the request, including running commands, everything they started, and subagents. Unfinished tool calls are marked as stopped, so the conversation stays valid and you can go on.
 - **Commands:** they get no keyboard input, so one that asks a question fails instead of waiting forever. When the time limit is reached, the command and everything it started are ended.
@@ -77,7 +78,7 @@ flowchart LR
 
 - There is **one main agent** with one prompt. It hands self-contained parts of the work to subagents, which run the **same loop** with fresh memory and only the `context` the main agent passes them. Only their final answer comes back, so their searching doesn't fill the main agent's memory.
 - **explore** subagents can only list, find, search, read and look things up on the web. Several can run at once.
-- **general** subagents can also edit files and run commands, with your approval as usual. They can't start further subagents, prove fixes or write the to-do list.
+- **general** subagents can also edit files and run commands, with your approval as usual. They can't start further subagents, prove fixes, write the to-do list or save notes.
 - Up to 4 tool calls, subagents included, run **in parallel**. When one of them needs your approval, they run one after another.
 
 ## Tools
@@ -96,6 +97,9 @@ flowchart LR
 | 🌐 | `web_search` | Searches Stack Overflow and Wikipedia, or the whole web with a free Tavily key | |
 | 🌍 | `fetch_url` | Fetch a page and extract its text | |
 | 📝 | `todo_write` | Keep a checklist for work with several steps | |
+| 🗺️ | `repo_map` | Show what the files in a folder define | |
+| 🧠 | `remember` | Save a note for later conversations | ✅ |
+| 📋 | `exit_plan_mode` | Show you a plan; only in plan mode | |
 | ❓ | `question_tool` | Ask you a clarifying question | |
 | 🤖 | `spawn_agent` | Hand a self-contained task to an explore or general subagent | |
 
@@ -111,8 +115,8 @@ ouro/                   The agent, installable with pip
 ├── main.py             The main agent
 ├── agents/             The agent loop (core.py) and subagents (worker.py)
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
-├── tools/              The 14 tools, one file each
-├── utils/              Settings, memory, prompts, run logs, path sandbox, stopping, proofs
+├── tools/              The 17 tools, one file each
+├── utils/              Settings, memory, notes, project map, prompts, run logs, path sandbox, stopping, proofs
 ├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request

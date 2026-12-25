@@ -81,6 +81,7 @@ except Exception:
 # ─────────────────────────────────────────────
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.completion import Completer, Completion, ThreadedCompleter
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.styles import Style
 from prompt_toolkit.history import InMemoryHistory
@@ -102,12 +103,12 @@ from rich.markup import escape
 from ouro import __version__, permissions
 from ouro.main import Agent, AgentEvent, Config
 from ouro.session import (
-    Approvals, UndoHistory, forget_conversation, load_conversation, save_conversation,
+    Approvals, UndoHistory, forget_conversation, load_conversation, load_summary, save_conversation,
 )
 from ouro.tool_registry import (
     get_all_tool_schemas, set_approver, set_change_listener, set_plan_handler, set_question_handler,
 )
-from ouro.utils import proof, todos
+from ouro.utils import attach, notes, proof, repo_map, todos
 from ouro.utils.prompts import NOTES_FILE, project_notes
 from ouro.utils.stop import stops
 
@@ -141,6 +142,8 @@ TOOL_ICONS = {
     "edit_file":        "🔧",
     "list_files":       "📂",
     "glob_tool":        "🔍",
+    "repo_map":         "🗺️ ",
+    "remember":         "🧠",
     "grep_tool":        "🔎",
     "web_search":       "🌐",
     "fetch_url":        "🌍",
@@ -244,6 +247,10 @@ def print_help():
     table.add_row("Shift+Tab",          "Switch between default, accept-edits and plan mode")
     table.add_row("/permissions",       "Show the mode, your rules and the settings files")
     table.add_row("/approvals",         "Show what you always allow; '/approvals clear' resets it")
+    table.add_row("@file",              "Send a file with your message: @app.py, @app.py:10-40 or @folder/")
+    table.add_row("/remember <fact>",   "Save a note about this project; '/remember personal <fact>' for every project")
+    table.add_row("/memory",            "Show the saved notes; '/memory forget 2' or 'forget personal 2' removes one")
+    table.add_row("/compact",           "Summarize the conversation so far to make room")
     table.add_row("/clear",             "Clear conversation history")
     table.add_row("/cwd",               "Show current working directory")
     table.add_row("Ctrl+C",             "Stop what Ouro is doing and keep the conversation")
@@ -477,6 +484,109 @@ def switch_mode(name: str) -> None:
         console.print("[yellow]Ouro now changes files and runs commands without asking. Only deny rules stop it.[/yellow]")
 
 
+def save(agent) -> None:
+    save_conversation(agent.memory.messages[1:], agent.memory.summary, agent.memory.summarized)
+
+
+def print_memory() -> None:
+    for scope, title in (("personal", "Your notes, for every project"), ("project", "Notes about this project")):
+        console.print(f"[bold]{title}[/bold]  [dim]{escape(str(notes.file(scope)))}[/dim]", highlight=False)
+        for n, fact in enumerate(notes.facts(scope), 1):
+            console.print(f"  {n}  {escape(fact)}", highlight=False)
+        if not notes.facts(scope):
+            console.print("  [dim]none[/dim]")
+    found = "in use" if project_notes() else "none"
+    console.print(f"[bold]{NOTES_FILE}[/bold]  [dim]the project's own notes, shared with everyone: {found}[/dim]")
+
+
+def edit_memory(command: str, rest: str) -> None:
+    """/remember [personal] <fact> and /memory [forget [personal] <number>]"""
+    if command == "/memory":
+        words = rest.lower().split()
+        if not words:
+            print_memory()
+            return
+        scope = "personal" if "personal" in words else "project"
+        if words[0] != "forget" or not words[-1].isdigit():
+            console.print("[dim]Use /memory, /memory forget <number> or /memory forget personal <number>.[/dim]")
+            return
+        try:
+            console.print(f"[dim]✓ Forgotten: {escape(notes.forget(scope, int(words[-1])))}[/dim]")
+        except (ValueError, OSError) as e:
+            console.print(f"[red]{escape(str(e))}[/red]")
+        return
+    scope, first, fact = "project", *(rest.split(maxsplit=1) + ["", ""])[:2]
+    if first.lower() in notes.SCOPES:
+        scope = first.lower()
+    else:
+        fact = rest
+    try:
+        new = notes.remember(fact, scope)
+    except (ValueError, OSError) as e:
+        console.print(f"[red]Not saved: {escape(str(e))}[/red]")
+        return
+    console.print(f"[dim]✓ {'Saved' if new else 'Already saved'} ({scope}). /memory shows all notes.[/dim]")
+
+
+def compact(agent) -> None:
+    before = agent.memory.used()
+    try:
+        with console.status(f"[{COLOR}]Summarizing...[/{COLOR}]"), ctrl_c_interrupts():
+            done = agent.compact(everything=True)
+    except KeyboardInterrupt:
+        console.print("[yellow]■ Stopped. Nothing changed.[/yellow]")
+        return
+    if not done:
+        console.print("[dim]Nothing changed: there is nothing new to summarize, or the model gave no summary.[/dim]")
+        return
+    save(agent)
+    console.print(Panel(Markdown(agent.memory.summary), title="[bold]Summary[/bold]", border_style="dim", padding=(0, 1)))
+    console.print(f"[dim]✓ About {before:,} → {agent.memory.used():,} tokens. /rewind can still go back.[/dim]")
+
+
+def attach_files(message: str) -> str:
+    """Add the files mentioned with @ to a message, and say which ones."""
+    message, names, problems = attach.expand(message)
+    if names:
+        console.print(f"[dim]📎 {escape(', '.join(names))}[/dim]", highlight=False)
+    for problem in problems:
+        console.print(f"[yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
+    return message
+
+
+COMMANDS = ("/approvals", "/clear", "/compact", "/cwd", "/help", "/memory", "/mode", "/permissions",
+            "/remember", "/rewind", "/tools", "/undo")
+
+
+class InputCompleter(Completer):
+    """Suggests commands after / and project files after @."""
+
+    def __init__(self):
+        self._files = []
+
+    def refresh(self) -> None:
+        """Forget the file list; it is read again at the next @."""
+        self._files = []
+
+    def get_completions(self, document, complete_event):
+        before = document.text_before_cursor
+        if before.startswith("/") and " " not in before:
+            for command in COMMANDS:
+                if command.startswith(before.lower()):
+                    yield Completion(command, start_position=-len(before))
+            return
+        word = before.split()[-1] if before and not before[-1].isspace() else ""
+        if not word.startswith("@"):
+            return
+        self._files = self._files or repo_map.files()
+        typed = word[1:].lower().replace("\\", "/")
+        found = [f for f in self._files if typed in f.lower()]
+        found.sort(key=lambda f: (not f.rsplit("/", 1)[-1].lower().startswith(typed), len(f)))
+        for name in found[:12]:
+            text = f'@"{name}"' if " " in name else f"@{name}"
+            yield Completion(text, start_position=-len(word), display=name)
+
+
 def rewind(agent, checkpoints: list) -> str:
     """
     /rewind: go back to before an earlier message. Returns that message, to put
@@ -515,8 +625,8 @@ def rewind(agent, checkpoints: list) -> str:
             console.print("[dim]No file changes to take back.[/dim]")
         console.print("[dim]Changes made by commands can't be taken back.[/dim]")
     if what in ("1", "2"):
-        agent.memory.messages = agent.memory.messages[:point["messages"]]
-        save_conversation(agent.memory.messages[1:])
+        agent.memory.rewind(point["messages"])
+        save(agent)
         console.print("[dim]✓ The conversation is back to before that message. It's in the input line again.[/dim]")
         return point["text"]
     return ""
@@ -674,7 +784,7 @@ def run_request(agent: Agent, user_input: str, color: str, approve_call=None, ca
             answered = False
         finally:
             undo_history.end_request()
-            save_conversation(agent.memory.messages[1:])
+            save(agent)
     return answered
 
 
@@ -685,6 +795,7 @@ def continue_conversation(agent: Agent) -> bool:
         console.print("[yellow]There is no earlier conversation in this folder, so this is a new one.[/yellow]")
         return False
     agent.memory.restore(messages)
+    agent.memory.set_summary(*load_summary())
     agent.memory.finish_stopped_request()       # in case Ouro was closed half-way
     last = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
     console.print(f"[dim]↻ Continuing. Your last message was:[/dim] {escape(_one_line(last, 80))}")
@@ -710,7 +821,8 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
             return True
         if can_ask:
             return approve_tool_call(tool_name, args)
-        refused.append(tool_name)
+        if tool_name != "remember":     # the task itself is done without it
+            refused.append(tool_name)
         return False
 
     try:
@@ -725,7 +837,7 @@ def run_once(task: str, allow_all: bool, resume: bool, mode: str = None) -> int:
         continue_conversation(agent)
 
     stopped = stops()
-    answered = run_request(agent, task, COLOR, approve_call=approve, can_ask=can_ask,
+    answered = run_request(agent, attach_files(task), COLOR, approve_call=approve, can_ask=can_ask,
                            show_answer=lambda text, color: print(text, flush=True))
     if refused:
         console.print("[yellow]Ouro needed to change files or run commands, and nobody was there to allow it. "
@@ -769,9 +881,11 @@ async def main_loop(resume: bool = False, mode: str = None):
 
     def toolbar():
         current = permissions.mode()
-        return f" {current}: {permissions.DESCRIBE[current]}  ·  shift+tab to change"
+        return f" {current}: {permissions.DESCRIBE[current]}  ·  shift+tab to change  ·  context {agent.memory.fill():.0%} full"
 
+    completer = InputCompleter()
     session = PromptSession(
+        completer=ThreadedCompleter(completer),     # listing files must not hold up typing
         history=InMemoryHistory(),
         auto_suggest=AutoSuggestFromHistory(),
         key_bindings=keys,
@@ -831,6 +945,15 @@ async def main_loop(resume: bool = False, mode: str = None):
                     print_approvals()
                 continue
 
+            if user_input.lower().split()[0] in ("/remember", "/memory"):
+                command, _, rest = user_input.partition(" ")
+                edit_memory(command.lower(), rest.strip())
+                continue
+
+            if user_input.lower() == "/compact":
+                compact(agent)
+                continue
+
             if user_input.lower() == "/clear":
                 agent.clear_memory()
                 forget_conversation()
@@ -843,7 +966,8 @@ async def main_loop(resume: bool = False, mode: str = None):
             console.print("")
             checkpoints.append({"text": user_input, "messages": len(agent.memory.messages),
                                 "undo": undo_history.count()})
-            run_request(agent, user_input, COLOR)
+            run_request(agent, attach_files(user_input), COLOR)
+            completer.refresh()
 
         except KeyboardInterrupt:
             console.print("\n[dim](Use 'exit' to quit)[/dim]")

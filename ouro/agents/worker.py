@@ -6,8 +6,8 @@ conversation and step limit (Config.WORKER_MAX_TURNS). There are two types:
 
   general  can do what the main agent does, except start further subagents
            (no endless chains), prove fixes (a request has one proof, and the
-           main agent owns it) and write the to-do list (that is the user's view
-           of the main agent's work).
+           main agent owns it), write the to-do list (that is the user's view
+           of the main agent's work) or save notes.
   explore  can only search and read. It is quick and safe, and keeps a long
            search out of the main agent's context.
 """
@@ -18,8 +18,8 @@ from ouro.agents.core import AgentCore
 from ouro.utils.config import AgentEvent, Config
 
 TYPES = ("general", "explore")
-NOT_FOR_WORKERS = frozenset({"spawn_agent", "prove_fix", "todo_write", "exit_plan_mode"})
-READ_ONLY = frozenset({"read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"})
+NOT_FOR_WORKERS = frozenset({"spawn_agent", "prove_fix", "todo_write", "exit_plan_mode", "remember"})
+READ_ONLY = frozenset({"repo_map", "read_file", "grep_tool", "glob_tool", "list_files", "web_search", "fetch_url"})
 
 
 def _excluded(agent_type: str) -> frozenset:
