@@ -46,6 +46,7 @@ Something doesn't work? `ouro --doctor` checks your key, the model and the setti
 - **Remember:** it summarizes long conversations and keeps notes between sessions. `/init` writes an `AGENTS.md` for your project.
 - **Check the result:** it finds syntax errors right after each edit, and `/review` has a second agent look for mistakes.
 - **Follow your rules:** decide what it may do without asking, and what never ([permissions](https://github.com/switin2006/ouro/blob/main/docs/permissions.md)).
+- **Use the right method:** it comes with skills for writing strong tests, finding hard bugs and contributing to other projects.
 - **Grow with you:** add your own commands, skills, subagents and hooks ([extending](https://github.com/switin2006/ouro/blob/main/docs/extending.md)), or connect other tools through MCP ([connecting tools](https://github.com/switin2006/ouro/blob/main/docs/mcp.md)).
 
 ## Good to know
