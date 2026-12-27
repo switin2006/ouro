@@ -135,6 +135,7 @@ Now add the label to an issue. After a few minutes there is a pull request, or a
 | ↩️ **Can take it back** | `/undo` restores your files, and never overwrites your own later edits |
 | 💬 **Answers live** | Replies appear as they are written. Ctrl+C stops Ouro at any point and keeps the conversation |
 | 📝 **Follows your rules** | Put an `AGENTS.md` file in your project, such as "use tabs" or "run tests with `make test`". `/init` writes one for you |
+| 📘 **Knows some crafts** | Comes with skills for writing strong tests, finding hard bugs and contributing to other projects. [Skills](docs/extending.md#skills-that-come-with-ouro) |
 | 🧩 **Learns your ways** | Add your own commands, skills, subagents and hooks as small files. [Extending](docs/extending.md) |
 | 🔌 **Connects to other tools** | Databases, GitHub, documentation and more, through MCP servers. [Connecting tools](docs/mcp.md) |
 | 🔁 **Picks up where you left off** | `ouro --continue` goes on with your last conversation in the project, `/resume` with an earlier one |

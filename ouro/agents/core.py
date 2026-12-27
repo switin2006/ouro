@@ -469,6 +469,10 @@ class AgentCore:
                 added = "\n\n".join(o.output for o in outcomes if o.output)
                 if added:
                     user_input += f"\n\n[Added by the user's hooks]\n{added}"
+                user_input, skills = extend.add_skills(
+                    user_input, "".join(str(m.get("content") or "") for m in self.memory.get_messages()))
+                if skills:
+                    yield AgentEvent(type="info", content=f"Using the skill {' and '.join(skills)}")
             yield from self._run(user_input, usage)
         except Stopped:
             self.memory.finish_stopped_request()
@@ -493,7 +497,7 @@ class AgentCore:
         may_compact = True          # until a summary fails
         if self.proves and not self._stopped:
             proof.current.reset()
-            proof.current.request = user_input.partition("\n\n[Attached by the user with @]")[0].partition(
+            proof.current.request = user_input.partition(extend.SKILL_MARK)[0].partition("\n\n[Attached by the user with @]")[0].partition(
                 "\n\n[Added by the user's hooks]")[0]
         self._stopped = False
 

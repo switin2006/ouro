@@ -289,7 +289,7 @@ def as_markdown(messages: List[dict]) -> str:
     for message in messages:
         text = str(message.get("content") or "").strip()
         if message["role"] == "user" and text:
-            text, _, attached = text.partition("\n\n[Attached by the user with @]")
+            text, _, attached = extend.without_skills(text).partition("\n\n[Attached by the user with @]")
             lines += ["## You", "", text, *(["", "*(files attached)*"] if attached else []), ""]
         elif message["role"] == "assistant":
             calls = message.get("tool_calls") or []
@@ -335,10 +335,9 @@ EXAMPLES = {"commands": "fix-issue.md", "skills": "release/SKILL.md", "agents": 
 def _show(kind: str, console) -> str:
     found, problems = extend.find(kind)
     for extra in found.values():
-        where = "yours" if extra.personal else "project"
         name = f"/{extra.name}" if kind == "commands" else extra.name
         note = ", not used: Ouro has a command with this name" if kind == "commands" and extra.name in built_in() else ""
-        console.print(f"  [bold]{name}[/bold]  {escape(extra.description)}  [dim]({where}{note})[/dim]", highlight=False)
+        console.print(f"  [bold]{name}[/bold]  {escape(extra.description)}  [dim]({extra.source}{note})[/dim]", highlight=False)
     for problem in problems:
         console.print(f"  [yellow]⚠ {escape(problem)}[/yellow]", highlight=False)
     if not found:

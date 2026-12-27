@@ -1,16 +1,18 @@
 """The user's own commands, skills and subagents."""
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 from rich.console import Console
 
+import ouro
 from ouro import cli, commands, main
 from ouro.agents.worker import WorkerAgent
 from ouro.tools.spawn_agent import spawn_agent
 from ouro.tools.use_skill import use_skill
-from ouro.utils import extend
+from ouro.utils import extend, proof
 from ouro.utils.prompts import get_system_prompt
 
 
@@ -80,7 +82,8 @@ def test_expanding_a_line(add):
     add("commands/fix-issue.md", "Fix issue $1.")
     add("skills/release/SKILL.md", "---\ndescription: Release it\n---\nSteps")
     assert extend.expand("/fix-issue 12") == "Fix issue 12."
-    assert "'release'" in extend.expand("/release now") and extend.expand("/release now").endswith("now")
+    assert extend.expand("/release now").startswith("now") and extend.expand("/release now").endswith("release\n\nSteps")
+    assert extend.add_skills(extend.expand("/release now"))[1] == []
     assert extend.expand("/nothing") is None and extend.expand("fix it") is None and extend.expand("/usr/bin is odd") is None
 
 
@@ -137,3 +140,62 @@ def test_a_file_cannot_change_the_built_in_types(add):
     add("agents/explore.md", "---\ndescription: x\ntype: general\n---\nChange everything.")
     worker = make(WorkerAgent, agent_type="explore")
     assert "edit_file" not in names(worker) and "Change everything" not in worker.system_prompt["content"]
+
+
+# ── The skills that come with Ouro ─────────────────────────────────
+
+BUILT_IN = Path(ouro.__file__).parent
+
+
+def test_the_built_in_skills_are_complete(sandbox, monkeypatch):
+    monkeypatch.setattr(extend, "BUILT_IN", BUILT_IN)
+    found, problems = extend.find("skills")
+    assert set(found) == {"write-tests", "debug", "contribute"} and problems == []
+    assert extend.find("commands") == ({}, []) and extend.find("agents") == ({}, [])
+    # They are listed in every request, so they have to stay short.
+    assert len(extend.for_prompt()) < 1200 and all(len(s.text) < 4000 for s in found.values())
+    # A description that is cut off can't say when to use the skill.
+    assert all(len(s.settings["description"]) < extend.MAX_DESCRIPTION for s in found.values())
+    assert json.loads(use_skill("debug"))["status"] == "success"
+    monkeypatch.setenv("OURO_SKILLS", "off")
+    assert extend.find("skills")[0] == {}
+
+
+def test_a_skill_of_the_user_replaces_a_built_in_one(add, monkeypatch):
+    monkeypatch.setattr(extend, "BUILT_IN", BUILT_IN)
+    add("skills/debug/SKILL.md", "---\ndescription: ours\n---\nOur way.")
+    skill = extend.find("skills")[0]["debug"]
+    assert (skill.text, skill.source) == ("Our way.", "project")
+
+
+@pytest.mark.parametrize("request_, expected", [
+    ("Write tests for pricing.py", ["write-tests"]), ("write some more unit tests please", ["write-tests"]),
+    ("Fix the failing tests", []), ("It crashes. Find out why.", []), ("It is still broken", ["debug"]), ("Add a --verbose flag", []), ("How does the login work?", []),
+    ("It crashes only sometimes. Find out why.", ["debug"]), ("Rename debugger to tracer", []),
+    ("Prepare a contribution for this open-source project", ["contribute"]),
+    ("I want to contribute to someone else\u2019s project: add tests", ["contribute", "write-tests"])])
+def test_which_requests_get_a_skill(sandbox, monkeypatch, request_, expected):
+    monkeypatch.setattr(extend, "BUILT_IN", BUILT_IN)
+    assert sorted(s.name for s in extend.skills_for(request_)) == expected
+
+
+def test_a_fitting_skill_is_added_once(add):
+    add("skills/release/SKILL.md", "---\ndescription: x\nwhen: raise version\n---\nStep 1.")
+    sent = []
+
+    def create(**kwargs):
+        sent.append([dict(m) for m in kwargs["messages"]])
+        return NS(choices=[NS(message=NS(content="ok", tool_calls=None), finish_reason="stop")], usage=None)
+    agent = main.Agent(client=NS(chat=NS(completions=NS(create=create))), log=False)
+    events = [e.content for e in agent.chat("Raise the version") if e.type == "info"]
+    assert events == ["Using the skill release"] and sent[0][-1]["content"].endswith("release\n\nStep 1.")
+    assert proof.current.request == "Raise the version"
+    list(agent.chat("raise the version again"))
+    assert sent[1][-1]["content"] == "raise the version again"      # it is still in the conversation
+    assert "Step 1." not in commands.as_markdown(agent.memory.messages[1:])
+
+
+def test_a_long_skill_is_left_to_the_model(add):
+    add("skills/big/SKILL.md", "---\ndescription: x\nwhen: go\n---\n" + "x" * 9000)
+    text, names = extend.add_skills("go")
+    assert names == ["big"] and "use_skill(name='big')" in text and len(text) < 300

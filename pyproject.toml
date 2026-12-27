@@ -41,7 +41,7 @@ version = { attr = "ouro.__version__" }
 include = ["ouro*"]
 
 [tool.setuptools.package-data]
-ouro = ["variants/*/prompts.json"]
+ouro = ["variants/*/prompts.json", "skills/*/*.md"]
 
 [tool.pytest.ini_options]
 faulthandler_timeout = 15       # a test that takes longer prints where it is stuck

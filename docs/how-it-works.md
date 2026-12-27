@@ -130,6 +130,7 @@ ouro/                   The agent, installable with pip
 ├── tool_registry.py    Loads tools, checks approval, turns results into plain text
 ├── tools/              The 19 tools, one file each
 ├── utils/              Settings, memory, notes, project map, automatic checks, hooks, plans, MCP client, your own commands and skills, test strength, prompts, run logs, path sandbox, stopping, proofs
+├── skills/             The skills that come with Ouro, as Markdown
 ├── variants/           Prompts as JSON: one for the main agent, one per subagent type
 └── viewlog.py          ouro-logs: shows run logs
 helper/                 GitHub helper: fix.py works on an issue, publish.py opens the pull request

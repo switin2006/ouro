@@ -23,6 +23,7 @@ Settings live in `ouro/utils/config.py`. Set these in `.env` to override them:
 | `OURO_REPO_MAP` | on | `off` leaves the [project map](memory.md#project-map) out of the prompt |
 | `OURO_CHECKS` | on | `off` turns [automatic checks](checks.md) off |
 | `OURO_STRENGTH` | on | `off` skips the [strength check](proofs.md#how-strong-is-the-test) of proofs |
+| `OURO_SKILLS` | on | `off` hides the [skills that come with Ouro](extending.md#skills-that-come-with-ouro); yours stay |
 | `OURO_VARIANT` | `v001` | Prompt version to use, a folder in `ouro/variants/` |
 | `OURO_RUN_LOG_DIR` | `runs/` next to the `.env` file | Where run logs go; `off` turns them off |
 | `OURO_SESSION_DIR` | `sessions/` next to the `.env` file | Where conversations are saved for `--continue`; `off` saves nothing |

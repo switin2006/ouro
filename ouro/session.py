@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from ouro.utils import proof
+from ouro.utils import extend, proof
 from ouro.utils.config import Config
 from ouro.utils.paths import project_id
 from ouro.utils.secure_fs import SecurityError, resolve_path
@@ -141,7 +141,7 @@ def conversations() -> List[Conversation]:
     for path in _files():
         asked = [str(m.get("content") or "") for m in load_conversation(path) if m["role"] == "user"]
         if asked:
-            found.append(Conversation(path, asked[0], path.stat().st_mtime, len(asked)))
+            found.append(Conversation(path, extend.without_skills(asked[0]), path.stat().st_mtime, len(asked)))
     return found
 
 

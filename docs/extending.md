@@ -31,20 +31,39 @@ Now `/fix-issue 12` sends this text, with `12` in place of `$1`.
 
 ## Skills
 
-A skill is for knowledge that only some tasks need. Ouro always sees its name and description, and reads the rest when a task fits. So write the description for that: *when* should it be used?
+A skill is for knowledge that only some tasks need, so it doesn't fill the model's memory in all others.
 
 `.ouro/skills/release/SKILL.md`:
 
 ```markdown
 ---
 description: How we publish a release. Use it when asked to release or to raise the version.
+when: publish release, new release, raise version
 ---
 1. Raise the version in pyproject.toml.
 2. Move the "Unreleased" part of CHANGELOG.md under the new version.
 3. Follow checklist.md in this folder.
 ```
 
-Other files in the folder, such as `checklist.md`, are read when the skill mentions them. You can also start a skill yourself: `/release`.
+There are three ways a skill gets used:
+
+1. **By its phrases.** If your message contains one of the phrases after `when`, Ouro adds the skill to it and tells you. This is the reliable way. A phrase fits if its words appear in that order with at most three others between them, so `raise version` fits "raise the version". `*` stands for the rest of a word: `test*` fits "tests" and "testing".
+2. **By you:** `/release`.
+3. **By the model.** It always sees the names and descriptions and can read a skill when a task fits. Small models rarely do, so don't count on it.
+
+Other files in the folder, such as `checklist.md`, are read when the skill mentions them.
+
+### Skills that come with Ouro
+
+| Skill | What it is for |
+|---|---|
+| `write-tests` | Tests that notice mistakes: limits, errors, exact values |
+| `debug` | Finding the cause of a hard bug instead of guessing. Only added for signs of one, such as "only sometimes" or "still broken"; `/debug` starts it any time |
+| `contribute` | Preparing a change for someone else's project by its own rules |
+
+In a small comparison with the free default model, `write-tests` and `contribute` gave clearly better results; `debug` made no difference on bugs that Ouro solves anyway. Skills make requests longer: expect up to about three times the tokens.
+
+A skill of yours with the same name replaces one of these. `OURO_SKILLS=off` in `.env` hides them.
 
 For rules that count for *every* task, use `AGENTS.md`; `/init` writes one for you.
 

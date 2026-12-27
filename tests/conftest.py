@@ -49,6 +49,7 @@ def no_notes(monkeypatch, tmp_path_factory):
     from ouro.utils import extend, notes, plans
 
     monkeypatch.setattr(notes, "DATA", tmp_path_factory.mktemp("notes"))
+    monkeypatch.setattr(extend, "BUILT_IN", tmp_path_factory.mktemp("built-in"))
     monkeypatch.setattr(extend, "DATA", tmp_path_factory.mktemp("extend"))
     monkeypatch.setattr(plans, "DATA", tmp_path_factory.mktemp("plans"))
     plans.clear()
